@@ -23,7 +23,7 @@
       </div>
       <div class="brand-text">
         <h1>FNIRSI IPS3608 <span>STUDIO</span></h1>
-        <span class="version-tag">PRO CONTROL v1.7.1</span>
+        <span class="version-tag">PRO CONTROL v1.8.1</span>
         <button id="btnCheckUpdate" class="btn-update-chip" data-i18n-title="updater.check_title" title="Auf GitHub nach neuer Version suchen">
           <span id="btnCheckUpdateText" data-i18n="updater.check">🔄 Update</span>
         </button>
@@ -52,6 +52,10 @@
         <option value="de">Deutsch</option>
         <option value="en">English</option>
         <option value="fr">Français</option>
+      </select>
+
+      <select class="port-select" id="selSerialPort" data-i18n-title="header.com_port_title" title="COM-Port für die serielle Verbindung auswählen">
+        <option value="AUTO" data-i18n="header.com_auto">COM: Auto</option>
       </select>
 
       <button id="usbStatusPill" class="usb-led-pill usb-led-searching" data-i18n-title="header.usb_searching" title="Suche USB-Gerät...">

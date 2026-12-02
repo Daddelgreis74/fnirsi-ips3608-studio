@@ -8,6 +8,8 @@
   "header.output_on": "OUTPUT ACTIVE (ON)",
   "header.output_off": "OUTPUT OFF (STANDBY)",
   "header.language": "Language",
+  "header.com_port_title": "Select COM port for serial connection",
+  "header.com_auto": "COM: Auto",
   "header.usb_searching": "Searching USB device... (Click to rescan)",
   "header.usb_connecting": "Connecting to {port}...",
   "header.usb_connected": "USB connected: {port}",

@@ -1,11 +1,12 @@
 // FNIRSI IPS3608 Studio - Native Windows Serial Manager
-// Automatic COM port detection and full-duplex .NET SerialPort worker for binary USB-CDC communication
+// Fast registry-based COM port detection and full-duplex .NET SerialPort worker for binary USB-CDC communication
 
-const { spawn, execFile } = require('child_process');
-
-// 2E3C = Artery AT32 USB-CDC (FNIRSI IPS3608 / 2C23T), plus common USB-UART chips
-const FNIRSI_VID = '2e3c';
-const KNOWN_USB_VIDS = new Set(['2e3c', '1a86', '10c4', '0403', '0483', '067b']);
+const { spawn } = require('child_process');
+const {
+  listAllAvailablePorts,
+  detectTargetPort,
+  normalizePreferredPort
+} = require('./serial_ports');
 
 class SerialManager {
   static isValidComPort(portName) {
@@ -16,63 +17,61 @@ class SerialManager {
     this.worker = null;
     this.connected = false;
     this.currentPort = null;
+    this.preferredPort = 'AUTO';
     this.onDataCallback = null;
     this.onStatusCallback = null;
     this._scanPromise = null;
+    this._listPromise = null;
+    this._connecting = false;
+  }
+
+  setPreferredPort(port) {
+    this.preferredPort = normalizePreferredPort(port);
+    return this.preferredPort;
+  }
+
+  getPreferredPort() {
+    return this.preferredPort;
+  }
+
+  listPorts() {
+    if (this._listPromise) return this._listPromise;
+    this._listPromise = listAllAvailablePorts(this.preferredPort)
+      .catch(() => ({ ports: [], autoPort: null, preferredPort: this.preferredPort }))
+      .finally(() => {
+        this._listPromise = null;
+      });
+    return this._listPromise;
   }
 
   scanPorts() {
     if (this._scanPromise) return this._scanPromise;
-
-    this._scanPromise = new Promise((resolve) => {
-      if (process.platform !== 'win32') {
+    this._scanPromise = this.listPorts()
+      .then((res) => (res && Array.isArray(res.ports) ? res.ports : []))
+      .catch(() => [])
+      .finally(() => {
         this._scanPromise = null;
-        return resolve([]);
-      }
-      const psCmd = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; Get-CimInstance Win32_PnPEntity -Filter \"Name LIKE '%(COM%)'\" | Select-Object Name, DeviceID | ConvertTo-Json -Compress";
-      execFile('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], { timeout: 6000, windowsHide: true }, (err, stdout) => {
-        this._scanPromise = null;
-        if (err || !stdout || !stdout.trim()) return resolve([]);
-        try {
-          let items = JSON.parse(stdout.trim());
-          if (!Array.isArray(items)) items = [items];
-          const ports = [];
-          for (const item of items) {
-            const name = item.Name || '';
-            const devId = item.DeviceID || '';
-            const comMatch = name.match(/\((COM\d+)\)/i);
-            if (!comMatch) continue;
-            const comPort = comMatch[1].toUpperCase();
-            const vidMatch = devId.match(/VID_([0-9A-F]{4})/i);
-            const pidMatch = devId.match(/PID_([0-9A-F]{4})/i);
-            const vid = vidMatch ? vidMatch[1].toLowerCase() : null;
-            const pid = pidMatch ? pidMatch[1].toLowerCase() : null;
-            const isBluetooth = /bluetooth/i.test(name) || /BTHENUM/i.test(devId);
-            const isUsb = Boolean(vid) || /USB/i.test(devId);
-            if (isBluetooth) continue;
-            ports.push({
-              comPort,
-              name: name.replace(/\s*\(COM\d+\)/i, '').trim(),
-              vid,
-              pid,
-              isUsb,
-              isFnirsi: vid === FNIRSI_VID,
-              isKnownUsb: vid ? KNOWN_USB_VIDS.has(vid) : false
-            });
-          }
-          ports.sort((a, b) =>
-            (b.isFnirsi - a.isFnirsi) ||
-            (b.isKnownUsb - a.isKnownUsb) ||
-            (b.isUsb - a.isUsb)
-          );
-          resolve(ports);
-        } catch (e) {
-          resolve([]);
-        }
       });
-    });
-
     return this._scanPromise;
+  }
+
+  async autoConnect(onData, onStatus) {
+    if (this.connected || this._connecting || this.worker) {
+      return null;
+    }
+    this._connecting = true;
+    try {
+      const targetPort = await detectTargetPort(this.preferredPort);
+      if (!targetPort) {
+        this._connecting = false;
+        return null;
+      }
+      this.connect(targetPort, onData, onStatus);
+      return targetPort;
+    } catch (err) {
+      this._connecting = false;
+      throw err;
+    }
   }
 
   connect(portName, onData, onStatus) {
@@ -82,10 +81,12 @@ class SerialManager {
 
     const cleanPort = String(portName || '').trim().toUpperCase();
     if (!SerialManager.isValidComPort(cleanPort)) {
+      this._connecting = false;
       if (onStatus) onStatus({ connected: false, port: null, error: 'Invalid COM port' });
       return;
     }
 
+    this._connecting = true;
     this.onDataCallback = onData;
     this.onStatusCallback = onStatus;
     this.currentPort = cleanPort;
@@ -198,6 +199,7 @@ class SerialManager {
           if (!trimmed) continue;
 
           if (trimmed.startsWith('[CONNECTED]:')) {
+            this._connecting = false;
             this.connected = true;
             const p = trimmed.substring(12);
             if (this.onStatusCallback) this.onStatusCallback({ connected: true, port: p });
@@ -209,11 +211,13 @@ class SerialManager {
             }
           } else if (trimmed.startsWith('[ERR_OPEN]:')) {
             const msg = trimmed.substring(11);
+            this._connecting = false;
             this.connected = false;
             if (this.onStatusCallback) this.onStatusCallback({ connected: false, port: this.currentPort, error: msg });
           } else if (trimmed.startsWith('[ERR_RX]:') || trimmed.startsWith('[ERR_TX]:')) {
             console.warn('[SerialWorker]', trimmed);
           } else if (trimmed === '[DISCONNECTED]') {
+            this._connecting = false;
             this.connected = false;
             this.worker = null;
             if (this.onStatusCallback) this.onStatusCallback({ connected: false, port: null });
@@ -229,6 +233,7 @@ class SerialManager {
       proc.on('exit', () => {
         if (this.worker !== proc) return;
         const wasConnected = this.connected;
+        this._connecting = false;
         this.connected = false;
         this.worker = null;
         if (wasConnected && this.onStatusCallback) {
@@ -236,6 +241,7 @@ class SerialManager {
         }
       });
     } catch (e) {
+      this._connecting = false;
       this.connected = false;
       this.worker = null;
       if (this.onStatusCallback) this.onStatusCallback({ connected: false, port: null, error: e.message });
@@ -254,6 +260,7 @@ class SerialManager {
   }
 
   disconnect() {
+    this._connecting = false;
     this.connected = false;
     if (this.worker) {
       const w = this.worker;

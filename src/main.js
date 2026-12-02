@@ -99,6 +99,18 @@ ipcMain.handle('serial:set-auto-select', (_event, enabled) => {
   return autoSelectSerial;
 });
 
+ipcMain.handle('serial:list-ports', async () => {
+  return await serialManager.listPorts();
+});
+
+ipcMain.handle('serial:set-port', (_event, portName) => {
+  return serialManager.setPreferredPort(portName);
+});
+
+ipcMain.handle('serial:get-port', () => {
+  return serialManager.getPreferredPort();
+});
+
 ipcMain.handle('serial:scan-ports', async () => {
   return await serialManager.scanPorts();
 });
@@ -136,7 +148,17 @@ app.whenReady().then(() => {
 
   session.defaultSession.on('select-serial-port', (event, portList, _webContents, callback) => {
     event.preventDefault();
-    const sorted = [...(portList || [])].sort((a, b) => scoreSerialPort(b) - scoreSerialPort(a));
+    const list = [...(portList || [])];
+    const preferred = serialManager.getPreferredPort();
+    if (preferred !== 'AUTO') {
+      const match = list.find((p) => {
+        const pname = String((p && (p.portName || p.displayName || p.portId)) || '').toUpperCase();
+        return pname === preferred || pname.includes(preferred);
+      });
+      callback(match ? String(match.portId) : '');
+      return;
+    }
+    const sorted = list.sort((a, b) => scoreSerialPort(b) - scoreSerialPort(a));
     if (!autoSelectSerial && sorted.length === 0) {
       callback('');
       return;

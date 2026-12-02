@@ -8,6 +8,8 @@
   "header.output_on": "SORTIE ACTIVE (ON)",
   "header.output_off": "SORTIE COUPÉE (VEILLE)",
   "header.language": "Langue",
+  "header.com_port_title": "Sélectionner le port COM pour la connexion série",
+  "header.com_auto": "COM : Auto",
   "header.usb_searching": "Recherche d'appareil USB... (Cliquer pour actualiser)",
   "header.usb_connecting": "Connexion à {port}...",
   "header.usb_connected": "USB connecté : {port}",

@@ -1,0 +1,124 @@
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  FNIRSI_VID,
+  KNOWN_USB_VIDS,
+  sortComPorts,
+  normalizePreferredPort,
+  parseSerialCommOutput,
+  parseUsbPortMap,
+  buildPortEntries,
+  pickTargetPort
+} = require('../src/serial_ports');
+const SerialManager = require('../src/serial_manager');
+const deLocale = require('../src/i18n/locales/de');
+const enLocale = require('../src/i18n/locales/en');
+const frLocale = require('../src/i18n/locales/fr');
+
+describe('serial_ports registry parsing & prioritization', () => {
+  it('parses SERIALCOMM output, ignores Bluetooth, and sorts numerically', () => {
+    const raw = [
+      'HKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM',
+      '    \\Device\\USBSER000    REG_SZ    COM10',
+      '    \\Device\\BthModem0    REG_SZ    COM7',
+      '    \\Device\\Serial0      REG_SZ    COM2',
+      '    \\Device\\VCP0         REG_SZ    COM4',
+      '    \\Device\\Bluetooth_1  REG_SZ    COM9'
+    ].join('\r\n');
+
+    assert.deepEqual(parseSerialCommOutput(raw), ['COM2', 'COM4', 'COM10']);
+    assert.deepEqual(sortComPorts(['COM10', 'com2', 'COM4', 'COM2', 'invalid']), ['COM2', 'COM4', 'COM10']);
+  });
+
+  it('parses USB Enum PortName entries and extracts VID/PID metadata', () => {
+    const usbRaw = [
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_1A86&PID_7523\\5&1234\\Device Parameters',
+      '    PortName    REG_SZ    COM10',
+      '',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5740\\IPS3608\\Device Parameters',
+      '    PortName    REG_SZ    COM4',
+      '',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_DEAD&PID_BEEF\\1\\Device Parameters',
+      '    PortName    REG_SZ    COM12'
+    ].join('\r\n');
+
+    const usbMap = parseUsbPortMap(usbRaw);
+    assert.equal(usbMap.get('COM4').vid, FNIRSI_VID);
+    assert.equal(usbMap.get('COM4').pid, '5740');
+    assert.equal(usbMap.get('COM4').isFnirsi, true);
+    assert.equal(usbMap.get('COM10').isKnownUsb, true);
+    assert.equal(usbMap.get('COM10').isFnirsi, false);
+    assert.equal(usbMap.get('COM12').isUsb, true);
+    assert.equal(usbMap.get('COM12').isKnownUsb, false);
+    assert.ok(KNOWN_USB_VIDS.has('1a86'));
+  });
+
+  it('sorts ports by isFnirsi -> isKnownUsb -> isUsb -> numeric COM number', () => {
+    const usbRaw = [
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_1A86&PID_7523\\1\\Device Parameters',
+      '    PortName    REG_SZ    COM10',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_10C4&PID_EA60\\1\\Device Parameters',
+      '    PortName    REG_SZ    COM2',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5740\\1\\Device Parameters',
+      '    PortName    REG_SZ    COM12',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5740\\2\\Device Parameters',
+      '    PortName    REG_SZ    COM4'
+    ].join('\r\n');
+
+    const entries = buildPortEntries(['COM1', 'COM10', 'COM2', 'COM12', 'COM4'], parseUsbPortMap(usbRaw));
+    assert.deepEqual(
+      entries.map((e) => e.comPort),
+      ['COM4', 'COM12', 'COM2', 'COM10', 'COM1']
+    );
+  });
+
+  it('selects AUTO or manual preferredPort accurately', () => {
+    const ports = [
+      { comPort: 'COM1', isFnirsi: false, isKnownUsb: false, isUsb: false },
+      { comPort: 'COM10', isFnirsi: false, isKnownUsb: true, isUsb: true },
+      { comPort: 'COM4', isFnirsi: true, isKnownUsb: true, isUsb: true }
+    ];
+
+    assert.equal(normalizePreferredPort(' com5 '), 'COM5');
+    assert.equal(normalizePreferredPort('auto'), 'AUTO');
+    assert.equal(normalizePreferredPort('bad'), 'AUTO');
+
+    assert.equal(pickTargetPort({ ports, preferredPort: 'AUTO' }), 'COM4');
+    assert.equal(pickTargetPort({ ports, preferredPort: 'COM10' }), 'COM10');
+    assert.equal(pickTargetPort({ ports, preferredPort: 'COM99' }), null);
+    assert.equal(pickTargetPort({ ports: [ports[0]], preferredPort: 'AUTO' }), null);
+  });
+});
+
+describe('SerialManager overlap guard & preferredPort', () => {
+  it('stores normalized preferredPort and deduplicates concurrent listPorts calls', async () => {
+    const mgr = new SerialManager();
+    assert.equal(mgr.getPreferredPort(), 'AUTO');
+    assert.equal(mgr.setPreferredPort('com8'), 'COM8');
+    assert.equal(mgr.getPreferredPort(), 'COM8');
+    assert.equal(mgr.setPreferredPort('invalid'), 'AUTO');
+
+    const p1 = mgr.listPorts();
+    const p2 = mgr.listPorts();
+    assert.strictEqual(p1, p2);
+    const res = await p1;
+    assert.ok(Array.isArray(res.ports));
+
+    mgr.connected = true;
+    assert.equal(await mgr.autoConnect(), null);
+    mgr.connected = false;
+  });
+});
+
+describe('i18n locale key parity', () => {
+  it('keeps de, en, and fr locale keys synchronized', () => {
+    const deKeys = Object.keys(deLocale).sort();
+    const enKeys = Object.keys(enLocale).sort();
+    const frKeys = Object.keys(frLocale).sort();
+    assert.deepEqual(enKeys, deKeys);
+    assert.deepEqual(frKeys, deKeys);
+    assert.ok(deKeys.includes('header.com_auto'));
+    assert.ok(deKeys.includes('header.com_port_title'));
+  });
+});

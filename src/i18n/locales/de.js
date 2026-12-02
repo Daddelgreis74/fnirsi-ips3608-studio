@@ -8,6 +8,8 @@
   "header.output_on": "AUSGANG AKTIV (ON)",
   "header.output_off": "AUSGANG AUS (STANDBY)",
   "header.language": "Sprache",
+  "header.com_port_title": "COM-Port für die serielle Verbindung auswählen",
+  "header.com_auto": "COM: Auto",
   "header.usb_searching": "Suche USB-Gerät... (Klicken für neuen Scan)",
   "header.usb_connecting": "Verbinde mit {port}...",
   "header.usb_connected": "USB verbunden: {port}",

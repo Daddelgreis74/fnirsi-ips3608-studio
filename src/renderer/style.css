@@ -1050,8 +1050,9 @@ body {
   transform: translateY(-1px);
 }
 
-/* Language Selector */
-.lang-select {
+/* Language & COM Port Selectors */
+.lang-select,
+.port-select {
   background: rgba(18, 28, 48, 0.85);
   border: 1px solid var(--border-subtle);
   color: var(--text-main);
@@ -1064,8 +1065,15 @@ body {
   transition: border-color 0.2s ease;
 }
 
+.port-select {
+  min-width: 118px;
+  max-width: 175px;
+}
+
 .lang-select:hover,
-.lang-select:focus {
+.lang-select:focus,
+.port-select:hover,
+.port-select:focus {
   border-color: var(--color-cyan);
 }
 

@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('ipsApi', {
   setAutoSelect: (enabled) => ipcRenderer.invoke('serial:set-auto-select', enabled),
+  listSerialPorts: () => ipcRenderer.invoke('serial:list-ports'),
+  setSerialPort: (port) => ipcRenderer.invoke('serial:set-port', port),
+  getSerialPort: () => ipcRenderer.invoke('serial:get-port'),
   scanPorts: () => ipcRenderer.invoke('serial:scan-ports'),
   connect: (portName) => ipcRenderer.invoke('serial:connect', portName),
   disconnect: () => ipcRenderer.invoke('serial:disconnect'),

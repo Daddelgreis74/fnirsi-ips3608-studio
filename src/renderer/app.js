@@ -23,6 +23,8 @@ const state = {
   connecting: false,
   manualDisconnect: false,
   keyLocked: localStorage.getItem('pcControlMode') !== 'false',
+  preferredComPort: localStorage.getItem('preferredComPort') || 'AUTO',
+  isRefreshingPorts: false,
   detectedPortName: null,
   outputOn: false,
   targetVoltage: 12.00,
@@ -87,6 +89,7 @@ const state = {
 // UI Element References
 const elements = {
   selLanguage: document.getElementById('selLanguage'),
+  selSerialPort: document.getElementById('selSerialPort'),
   btnCheckUpdate: document.getElementById('btnCheckUpdate'),
   btnCheckUpdateText: document.getElementById('btnCheckUpdateText'),
 
@@ -163,6 +166,11 @@ const elements = {
 async function scanSystemComPorts() {
   if (!ipsApi) return [];
   try {
+    if (typeof ipsApi.listSerialPorts === 'function') {
+      const info = await ipsApi.listSerialPorts();
+      state.pnpPorts = (info && Array.isArray(info.ports)) ? info.ports : [];
+      return state.pnpPorts;
+    }
     const ports = await ipsApi.scanPorts();
     state.pnpPorts = Array.isArray(ports) ? ports : [];
     return state.pnpPorts;
@@ -172,14 +180,48 @@ async function scanSystemComPorts() {
   }
 }
 
+function renderSerialPortOptions() {
+  const sel = elements.selSerialPort;
+  if (!sel) return;
+
+  const currentVal = state.preferredComPort || 'AUTO';
+  sel.innerHTML = '';
+
+  const autoOpt = document.createElement('option');
+  autoOpt.value = 'AUTO';
+  autoOpt.textContent = t('header.com_auto');
+  sel.appendChild(autoOpt);
+
+  const seen = new Set(['AUTO']);
+  for (const entry of state.pnpPorts || []) {
+    const portName = entry && (entry.comPort || entry.port);
+    if (!portName || seen.has(portName)) continue;
+    seen.add(portName);
+    const opt = document.createElement('option');
+    opt.value = portName;
+    opt.textContent = entry.isFnirsi ? `${portName} (IPS3608)` : portName;
+    sel.appendChild(opt);
+  }
+
+  if (currentVal !== 'AUTO' && !seen.has(currentVal)) {
+    const savedOpt = document.createElement('option');
+    savedOpt.value = currentVal;
+    savedOpt.textContent = currentVal;
+    sel.appendChild(savedOpt);
+  }
+  sel.value = currentVal;
+}
+
 function syncUsbLedFromState() {
   if (state.connected) {
     updateUsbLedUI('connected', state.detectedPortName);
   } else if (state.connecting) {
     updateUsbLedUI('connecting', state.detectedPortName);
   } else {
-    const best = state.pnpPorts.find(p => p.isFnirsi) || state.pnpPorts.find(p => p.isKnownUsb || p.isUsb);
-    updateUsbLedUI('searching', best ? best.comPort : 'USB');
+    const best = state.preferredComPort !== 'AUTO'
+      ? state.pnpPorts.find(p => (p.comPort || p.port) === state.preferredComPort)
+      : (state.pnpPorts.find(p => p.isFnirsi) || state.pnpPorts.find(p => p.isKnownUsb || p.isUsb));
+    updateUsbLedUI('searching', best ? (best.comPort || best.port) : 'USB');
   }
 }
 
@@ -203,12 +245,18 @@ function updateUsbLedUI(statusMode, portName = null) {
 }
 
 async function refreshPortList() {
+  if (state.isRefreshingPorts) return state.pnpPorts;
+  state.isRefreshingPorts = true;
   try {
     await scanSystemComPorts();
+    renderSerialPortOptions();
     syncUsbLedFromState();
   } catch (err) {
     console.error('Error fetching ports:', err);
+  } finally {
+    state.isRefreshingPorts = false;
   }
+  return state.pnpPorts;
 }
 
 let connectTimeoutTimer = null;
@@ -299,10 +347,11 @@ async function connectWebSerial(silent = false) {
   state.connecting = true;
   state.manualDisconnect = false;
   state.silentConnect = silent;
-  updateUsbLedUI('connecting', 'USB');
+  const labelHint = state.preferredComPort !== 'AUTO' ? state.preferredComPort : 'USB';
+  updateUsbLedUI('connecting', labelHint);
 
   try {
-    if (typeof navigator.serial.getPorts === 'function') {
+    if (state.preferredComPort === 'AUTO' && typeof navigator.serial.getPorts === 'function') {
       const granted = await navigator.serial.getPorts();
       const sorted = [...granted].sort((a, b) => {
         const ai = (a.getInfo && a.getInfo().usbVendorId === 0x2e3c) ? 1 : 0;
@@ -329,6 +378,7 @@ async function connectWebSerial(silent = false) {
     console.warn('Web Serial connect failed:', err && err.name, err && err.message);
     state.connecting = false;
     updateConnectionUI(false);
+  refreshPortList();
     if (!silent && err && err.name !== 'NotFoundError') {
       alert(t('dialog.connect_error', { message: err.message }));
     }
@@ -340,6 +390,23 @@ async function connectWebSerial(silent = false) {
 async function autoScanAndConnect() {
   if (state.connected || state.connecting || state.manualDisconnect) return;
 
+  const pnpPorts = await refreshPortList();
+  const preferred = state.preferredComPort || 'AUTO';
+
+  if (preferred !== 'AUTO') {
+    const hasPreferred = pnpPorts.some(p => (p.comPort || p.port) === preferred);
+    if (!hasPreferred) {
+      updateUsbLedUI('searching', preferred);
+      return;
+    }
+    if (hasWebSerial()) {
+      await connectWebSerial(true);
+      return;
+    }
+    await connectSerial(true, preferred);
+    return;
+  }
+
   if (hasWebSerial()) {
     await connectWebSerial(true);
     return;
@@ -347,7 +414,6 @@ async function autoScanAndConnect() {
 
   if (!ipsApi) return;
   try {
-    const pnpPorts = await scanSystemComPorts();
     const fnirsiOrUsb = pnpPorts.find(p => p.isFnirsi) || pnpPorts.find(p => p.isKnownUsb || p.isUsb);
     if (fnirsiOrUsb) {
       await connectSerial(true, fnirsiOrUsb.comPort);
@@ -366,6 +432,8 @@ async function connectSerial(silent = false, explicitPort = null) {
     return;
   }
 
+  const targetPreferred = explicitPort || (state.preferredComPort !== 'AUTO' ? state.preferredComPort : null);
+
   if (hasWebSerial() && !explicitPort) {
     await connectWebSerial(silent);
     return;
@@ -383,11 +451,12 @@ async function connectSerial(silent = false, explicitPort = null) {
       state.connecting = false;
       ipsApi.disconnect().catch(() => {});
       updateConnectionUI(false);
+  refreshPortList();
     }
   }, 12000);
 
   try {
-    let targetPort = explicitPort;
+    let targetPort = targetPreferred;
     if (!targetPort) {
       const ports = state.pnpPorts.length > 0 ? state.pnpPorts : await scanSystemComPorts();
       const best = ports.find(p => p.isFnirsi) || ports.find(p => p.isKnownUsb || p.isUsb) || ports[0];
@@ -416,6 +485,7 @@ async function connectSerial(silent = false, explicitPort = null) {
     }
     state.connecting = false;
     updateConnectionUI(false);
+  refreshPortList();
   }
 }
 
@@ -430,6 +500,7 @@ async function onSerialConnected(portName) {
   state.detectedPortName = portName;
   clearTxQueues();
   updateConnectionUI(true);
+  refreshPortList();
 
   // Let USB-CDC settle, then pace handshake & metadata queries cleanly (80ms spacing)
   await new Promise(r => setTimeout(r, 150));
@@ -532,6 +603,7 @@ async function disconnectSerial(skipUnlock = false) {
   }
 
   updateConnectionUI(false);
+  refreshPortList();
   state.protection = { code: 0, ovp: false, ocp: false, opp: false, otp: false, scp: false, lvp: false };
   state.deviceInfo = { model: 'IPS3608', firmware: '', serial: '' };
   updateTelemetryDisplays();
@@ -1122,6 +1194,7 @@ async function handleUpdateButtonClick() {
 
 function refreshDynamicTexts() {
   updateConnectionUI(state.connected);
+  renderSerialPortOptions();
   syncUsbLedFromState();
   updateKeyLockUI();
   updateUpdaterUI();
@@ -1159,7 +1232,29 @@ function initEvents() {
   resizeCanvas();
   requestAnimationFrame(drawScope);
 
-  // USB Status LED (auto-connects; click to rescan when disconnected)
+  // USB Status LED & COM Port Dropdown
+  if (elements.selSerialPort) {
+    if (ipsApi && typeof ipsApi.setSerialPort === 'function') {
+      ipsApi.setSerialPort(state.preferredComPort).catch(() => {});
+    }
+    renderSerialPortOptions();
+    elements.selSerialPort.addEventListener('focus', () => refreshPortList());
+    elements.selSerialPort.addEventListener('mousedown', () => refreshPortList());
+    elements.selSerialPort.addEventListener('change', async () => {
+      const val = elements.selSerialPort.value || 'AUTO';
+      state.preferredComPort = val;
+      localStorage.setItem('preferredComPort', val);
+      if (ipsApi && typeof ipsApi.setSerialPort === 'function') {
+        await ipsApi.setSerialPort(val).catch(() => {});
+      }
+      state.manualDisconnect = false;
+      if (state.connected || state.connecting) {
+        await disconnectSerial(true);
+      }
+      await autoScanAndConnect();
+    });
+  }
+
   if (elements.usbStatusPill) {
     elements.usbStatusPill.addEventListener('click', () => {
       refreshPortList();
@@ -1203,6 +1298,7 @@ function initEvents() {
           pollTimer = null;
         }
         updateConnectionUI(false);
+  refreshPortList();
         if (status.error && !state.silentConnect) {
           alert(t('dialog.connect_error', { message: status.error }));
         }
