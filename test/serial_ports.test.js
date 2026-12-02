@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const {
   FNIRSI_VID,
   KNOWN_USB_VIDS,
+  isIps3608Fnirsi,
+  parseServiceEnumInstances,
   sortComPorts,
   normalizePreferredPort,
   parseSerialCommOutput,
@@ -40,18 +42,40 @@ describe('serial_ports registry parsing & prioritization', () => {
       '    PortName    REG_SZ    COM4',
       '',
       'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_DEAD&PID_BEEF\\1\\Device Parameters',
-      '    PortName    REG_SZ    COM12'
+      '    PortName    REG_SZ    COM12',
+      '',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5720&MI_01\\6&34717737\\Device Parameters',
+      '    PortName    REG_SZ    COM8'
     ].join('\r\n');
 
     const usbMap = parseUsbPortMap(usbRaw);
     assert.equal(usbMap.get('COM4').vid, FNIRSI_VID);
     assert.equal(usbMap.get('COM4').pid, '5740');
     assert.equal(usbMap.get('COM4').isFnirsi, true);
+    assert.equal(usbMap.get('COM8').vid, FNIRSI_VID);
+    assert.equal(usbMap.get('COM8').pid, '5720');
+    assert.equal(usbMap.get('COM8').isFnirsi, false);
+    assert.equal(isIps3608Fnirsi('2e3c', '5740'), true);
+    assert.equal(isIps3608Fnirsi('2e3c', '5720'), false);
     assert.equal(usbMap.get('COM10').isKnownUsb, true);
     assert.equal(usbMap.get('COM10').isFnirsi, false);
     assert.equal(usbMap.get('COM12').isUsb, true);
     assert.equal(usbMap.get('COM12').isKnownUsb, false);
     assert.ok(KNOWN_USB_VIDS.has('1a86'));
+  });
+
+  it('parses live Services\\<svc>\\Enum instances cleanly', () => {
+    const svcRaw = [
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\usbser\\Enum',
+      '    Count    REG_DWORD    0x2',
+      '    NextInstance    REG_DWORD    0x2',
+      '    0    REG_SZ    USB\\VID_2E3C&PID_5740\\IPS3608',
+      '    1    REG_SZ    USB\\VID_2E3C&PID_5720&MI_01\\2C23T'
+    ].join('\r\n');
+    assert.deepEqual(parseServiceEnumInstances(svcRaw), [
+      'USB\\VID_2E3C&PID_5740\\IPS3608',
+      'USB\\VID_2E3C&PID_5720&MI_01\\2C23T'
+    ]);
   });
 
   it('sorts ports by isFnirsi -> isKnownUsb -> isUsb -> numeric COM number', () => {

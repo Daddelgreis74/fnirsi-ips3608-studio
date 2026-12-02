@@ -1,8 +1,25 @@
 const { execFile } = require('child_process');
 
-// 2E3C = Artery AT32 USB-CDC (FNIRSI IPS3608), plus common USB-UART bridge VIDs
+// 2E3C = Artery AT32 USB-CDC (FNIRSI IPS3608 uses 2E3C:5740, 2C23T uses 2E3C:5720), plus common USB-UART bridge VIDs
 const FNIRSI_VID = '2e3c';
+const FNIRSI_2C23T_PID = '5720';
 const KNOWN_USB_VIDS = new Set(['2e3c', '1a86', '10c4', '0403', '0483', '067b']);
+const USB_SERIAL_SERVICES = ['usbser', 'CH341SER_A64', 'CH341SER', 'silabser', 'FTSER2K', 'Ser2pl'];
+
+function isIps3608Fnirsi(vid, pid) {
+  return String(vid || '').toLowerCase() === FNIRSI_VID && String(pid || '').toLowerCase() !== FNIRSI_2C23T_PID;
+}
+
+function parseServiceEnumInstances(stdout) {
+  const instances = [];
+  for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+    const m = rawLine.match(/^\s*\d+\s+REG_SZ\s+(.+)$/i);
+    if (m && m[1].trim()) {
+      instances.push(m[1].trim());
+    }
+  }
+  return [...new Set(instances)];
+}
 
 function parseComNumber(comPort) {
   const m = String(comPort || '').trim().match(/^COM(\d+)$/i);
@@ -73,7 +90,7 @@ function parseUsbPortMap(stdout) {
         vid: currentVid,
         pid: currentPid,
         isUsb: true,
-        isFnirsi: currentVid === FNIRSI_VID,
+        isFnirsi: isIps3608Fnirsi(currentVid, currentPid),
         isKnownUsb: KNOWN_USB_VIDS.has(currentVid)
       };
       const prev = map.get(comPort);
@@ -92,7 +109,7 @@ function buildPortEntries(activePorts, usbMap) {
     const meta = usbMap && usbMap.get(comPort);
     const vid = meta ? meta.vid : null;
     const pid = meta ? meta.pid : null;
-    const isFnirsi = vid === FNIRSI_VID;
+    const isFnirsi = isIps3608Fnirsi(vid, pid);
     const isKnownUsb = vid ? KNOWN_USB_VIDS.has(vid) : false;
     const isUsb = meta ? Boolean(meta.isUsb) : false;
     entries.push({
@@ -153,9 +170,47 @@ async function listActivePortsFromRegistry() {
 }
 
 async function listUsbPortMetaFromRegistry() {
-  const res = await execReg(['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Enum\\USB', '/s', '/v', 'PortName'], 4000);
-  if (!res.ok) return new Map();
-  return parseUsbPortMap(res.stdout);
+  const svcResults = await Promise.all(
+    USB_SERIAL_SERVICES.map((svc) => execReg(['query', `HKLM\\SYSTEM\\CurrentControlSet\\Services\\${svc}\\Enum`], 2500))
+  );
+  const instances = [];
+  for (const r of svcResults) {
+    if (r.ok) instances.push(...parseServiceEnumInstances(r.stdout));
+  }
+  const uniqueInstances = [...new Set(instances)];
+  if (uniqueInstances.length === 0) return new Map();
+
+  const portResults = await Promise.all(
+    uniqueInstances.map(async (inst) => {
+      const sub = await execReg(['query', `HKLM\\SYSTEM\\CurrentControlSet\\Enum\\${inst}\\Device Parameters`, '/v', 'PortName'], 2500);
+      return { inst, stdout: sub.ok ? sub.stdout : '' };
+    })
+  );
+
+  const map = new Map();
+  for (const { inst, stdout } of portResults) {
+    const portMatch = stdout.match(/PortName\s+REG_SZ\s+(COM\d+)\b/i);
+    if (!portMatch) continue;
+    const comPort = portMatch[1].toUpperCase();
+    const vidMatch = inst.match(/VID_([0-9A-F]{4})/i);
+    const pidMatch = inst.match(/PID_([0-9A-F]{4})/i);
+    const vid = vidMatch ? vidMatch[1].toLowerCase() : null;
+    const pid = pidMatch ? pidMatch[1].toLowerCase() : null;
+    const isUsb = Boolean(vid) || /^USB\\/i.test(inst);
+    const candidate = {
+      comPort,
+      vid,
+      pid,
+      isUsb,
+      isFnirsi: isIps3608Fnirsi(vid, pid),
+      isKnownUsb: vid ? KNOWN_USB_VIDS.has(vid) : false
+    };
+    const prev = map.get(comPort);
+    if (!prev || comparePorts(candidate, prev) < 0) {
+      map.set(comPort, candidate);
+    }
+  }
+  return map;
 }
 
 function listPortsViaPowerShell(timeout = 10000) {
@@ -209,7 +264,7 @@ function listPortsViaPowerShell(timeout = 10000) {
               vid,
               pid,
               isUsb,
-              isFnirsi: vid === FNIRSI_VID,
+              isFnirsi: isIps3608Fnirsi(vid, pid),
               isKnownUsb: vid ? KNOWN_USB_VIDS.has(vid) : false
             });
           }
@@ -281,7 +336,10 @@ async function detectTargetPort(preferredPort = 'AUTO') {
 
 module.exports = {
   FNIRSI_VID,
+  FNIRSI_2C23T_PID,
   KNOWN_USB_VIDS,
+  isIps3608Fnirsi,
+  parseServiceEnumInstances,
   comparePorts,
   sortComPorts,
   normalizePreferredPort,
