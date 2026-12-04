@@ -888,6 +888,7 @@ body {
   box-shadow: 0 16px 45px rgba(0, 0, 0, 0.7), 0 0 30px rgba(0, 240, 255, 0.2);
   width: 500px;
   max-width: 92vw;
+  max-height: 90vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -941,6 +942,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow-y: auto;
 }
 
 .protection-field {
@@ -1047,6 +1049,18 @@ body {
 .btn-primary:hover {
   background: linear-gradient(135deg, #00d4ff 0%, #0096c7 100%);
   box-shadow: 0 4px 16px rgba(0, 212, 255, 0.5);
+  transform: translateY(-1px);
+}
+
+.btn-stop-active {
+  background: linear-gradient(135deg, #ff3366 0%, #c81d4e 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 12px rgba(255, 51, 102, 0.45);
+}
+
+.btn-stop-active:hover {
+  background: linear-gradient(135deg, #ff4d79 0%, #e02458 100%);
+  box-shadow: 0 4px 18px rgba(255, 51, 102, 0.65);
   transform: translateY(-1px);
 }
 
@@ -1259,6 +1273,12 @@ body {
   background: rgba(255, 170, 0, 0.08);
 }
 
+.hw-preset-btn.hw-preset-saved {
+  border-color: var(--color-green);
+  color: var(--color-green);
+  background: rgba(0, 255, 136, 0.14);
+}
+
 /* Paket B: Scope / Sweep / Sequencer Tabs */
 .panel-tabs {
   display: flex;
@@ -1439,4 +1459,134 @@ body {
 
 .btn-seq-del:hover {
   background: rgba(255, 51, 102, 0.2);
+}
+
+/* ==========================================================================
+   Layout & Semantic Color Polish
+   ========================================================================== */
+.app-header {
+  gap: 10px;
+  padding: 0 14px;
+}
+
+.brand {
+  gap: 10px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.connection-bar {
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.connection-bar > * {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.panel {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 215, 255, 0.25) transparent;
+}
+
+.panel::-webkit-scrollbar {
+  width: 6px;
+}
+
+.panel::-webkit-scrollbar-thumb {
+  background: rgba(0, 215, 255, 0.25);
+  border-radius: 3px;
+}
+
+.panel-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.badge-cluster {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.badge {
+  font-size: 0.68rem;
+  padding: 2px 6px;
+  letter-spacing: 0.8px;
+}
+
+.control-panel {
+  gap: 10px;
+}
+
+.master-power-wrapper {
+  margin-bottom: 2px;
+}
+
+.master-power-btn {
+  height: 58px;
+}
+
+.setpoints-wrapper {
+  gap: 8px;
+}
+
+.preset-btn {
+  padding: 6px 4px;
+}
+
+.scope-legend {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.scope-legend-items {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Semantic Current Card Coloring (Emerald Green matching Telemetry & Scope) */
+.setpoint-current .input-display .unit {
+  color: var(--color-green);
+}
+
+.setpoint-current .slider-row input[type="range"]::-webkit-slider-thumb {
+  background: var(--color-green);
+  box-shadow: 0 0 10px var(--color-green-glow);
+}
+
+.setpoint-current .step-btn:hover {
+  background: rgba(0, 255, 136, 0.15);
+  border-color: var(--color-green);
+  color: var(--color-green);
+}
+
+@media (max-width: 1340px) {
+  .app-header {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .btn-tool,
+  .lang-select,
+  .port-select {
+    padding: 5px 8px;
+    font-size: 0.75rem;
+  }
+  .output-status-pill {
+    padding: 5px 12px;
+    font-size: 0.78rem;
+  }
+  .device-info-chip {
+    margin-left: 4px;
+    padding: 2px 8px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .device-info-chip {
+    display: none;
+  }
 }

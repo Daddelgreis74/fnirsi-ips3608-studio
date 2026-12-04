@@ -189,6 +189,7 @@ const elements = {
 
   scopeCanvas: document.getElementById('scopeCanvas'),
   scopeControlsBar: document.getElementById('scopeControlsBar'),
+  scopeLegendGroup: document.getElementById('scopeLegendGroup'),
   timebaseSelect: document.getElementById('timebaseSelect'),
   btnToggleLog: document.getElementById('btnToggleLog'),
   btnRecordText: document.getElementById('btnRecordText'),
@@ -1646,6 +1647,12 @@ function initEvents() {
         }
         state.hwPresetSaveMode = false;
         renderHwPresets();
+        btn.classList.add('hw-preset-saved');
+        btn.textContent = t('control.hw_preset_saved', { slot });
+        setTimeout(() => {
+          btn.classList.remove('hw-preset-saved');
+          renderHwPresets();
+        }, 1200);
       } else {
         const preset = (state.hwPresets || []).find((p) => p.slot === slot);
         if (preset && Number.isFinite(preset.voltage) && Number.isFinite(preset.current)) {
@@ -1840,6 +1847,9 @@ function switchScopeTab(tabName) {
   if (elements.scopeControlsBar) {
     elements.scopeControlsBar.classList.toggle('hidden', tabName !== 'scope');
   }
+  if (elements.scopeLegendGroup) {
+    elements.scopeLegendGroup.classList.toggle('hidden', tabName !== 'scope');
+  }
   if (tabName === 'scope') {
     resizeCanvas();
   }
@@ -1877,11 +1887,11 @@ function updateAutomationUI(reason = null) {
 
   if (elements.btnToggleSweep) {
     elements.btnToggleSweep.textContent = isSweep ? t('sweep.stop_btn') : t('sweep.start_btn');
-    elements.btnToggleSweep.classList.toggle('btn-power-on', isSweep);
+    elements.btnToggleSweep.classList.toggle('btn-stop-active', isSweep);
   }
   if (elements.btnToggleSeq) {
     elements.btnToggleSeq.textContent = isSeq ? t('seq.stop_btn') : t('seq.start_btn');
-    elements.btnToggleSeq.classList.toggle('btn-power-on', isSeq);
+    elements.btnToggleSeq.classList.toggle('btn-stop-active', isSeq);
   }
 
   if (elements.automationRunningBadge) {

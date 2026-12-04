@@ -23,7 +23,7 @@
       </div>
       <div class="brand-text">
         <h1>FNIRSI IPS3608 <span>STUDIO</span></h1>
-        <span class="version-tag">PRO CONTROL v1.9.0</span>
+        <span class="version-tag">PRO CONTROL v1.9.1</span>
         <button id="btnCheckUpdate" class="btn-update-chip" data-i18n-title="updater.check_title" title="Auf GitHub nach neuer Version suchen">
           <span id="btnCheckUpdateText" data-i18n="updater.check">🔄 Update</span>
         </button>
@@ -191,7 +191,7 @@
       <!-- Setpoint Sliders & Steppers -->
       <div class="setpoints-wrapper">
         <!-- Target Voltage -->
-        <div class="setpoint-card">
+        <div class="setpoint-card setpoint-voltage">
           <div class="setpoint-head">
             <span class="label" data-i18n="control.target_voltage">SOLL-SPANNUNG</span>
             <div class="input-display">
@@ -211,7 +211,7 @@
         </div>
 
         <!-- Target Current Limit -->
-        <div class="setpoint-card">
+        <div class="setpoint-card setpoint-current">
           <div class="setpoint-head">
             <span class="label" data-i18n="control.target_current">STROM-LIMIT (MAX)</span>
             <div class="input-display">
@@ -275,8 +275,10 @@
             <button id="tabBtnSequencer" class="panel-tab" data-tab="sequencer" type="button" data-i18n="tabs.sequencer">Sequencer</button>
           </div>
           <span id="automationRunningBadge" class="automation-running-badge hidden"></span>
-          <span class="legend-item legend-v"><span class="dot"></span> <span data-i18n="scope.legend_v">Spannung (V)</span></span>
-          <span class="legend-item legend-a"><span class="dot"></span> <span data-i18n="scope.legend_a">Strom (A)</span></span>
+          <div id="scopeLegendGroup" class="scope-legend-items">
+            <span class="legend-item legend-v"><span class="dot"></span> <span data-i18n="scope.legend_v">Spannung (V)</span></span>
+            <span class="legend-item legend-a"><span class="dot"></span> <span data-i18n="scope.legend_a">Strom (A)</span></span>
+          </div>
         </div>
         <div class="scope-controls" id="scopeControlsBar">
           <label data-i18n="scope.timewindow">Zeitfenster:</label>
