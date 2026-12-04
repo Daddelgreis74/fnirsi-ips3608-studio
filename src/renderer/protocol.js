@@ -12,6 +12,7 @@ const CmdType = {
 };
 
 const Register = {
+  INPUT_VOLTAGE: 0xC0,
   SET_VOLTAGE: 0xC1,
   SET_CURRENT: 0xC2,
   LIVE_VALUES: 0xC3,
@@ -24,6 +25,7 @@ const Register = {
   OTP_LIMIT: 0xD4,
   LVP_LIMIT: 0xD5,
   BRIGHTNESS: 0xD6,
+  BUZZER: 0xD7,
   METERING: 0xD8,
   CAPACITY_AH: 0xD9,
   CAPACITY_WH: 0xDA,
@@ -33,6 +35,7 @@ const Register = {
   MODEL: 0xDE,
   SERIAL: 0xDF,
   FIRMWARE: 0xE0,
+  BAUDRATE: 0xE1,
   DEVICE_ID: 0xE1,
   MAX_VOLTAGE: 0xE2,
   MAX_CURRENT: 0xE3,
@@ -212,6 +215,14 @@ class IPS3608Protocol {
   }
 
   /**
+   * Command: Set Buzzer / Volume Level (0..6, Register 0xD7)
+   */
+  static setBuzzer(level) {
+    const val = Math.max(0, Math.min(6, Math.round(Number(level) || 0)));
+    return this.buildFrame(CmdType.WRITE_BYTE, Register.BUZZER, new Uint8Array([val]));
+  }
+
+  /**
    * Command: Program Hardware Preset Slot M1..M6 (Registers 0xC5..0xD0)
    * Returns { vFrame, aFrame } to write both Voltage and Current for the slot.
    */
@@ -316,12 +327,24 @@ class IPS3608Protocol {
   static decodeTelemetry(frame) {
     const telemetry = {};
 
-    if (frame.register === Register.LIVE_VALUES && frame.data.length >= 12) {
+    if (frame.register === Register.INPUT_VOLTAGE && frame.data.length >= 4) {
+      telemetry.inputVoltage = this.bytesToFloat(frame.data, 0);
+    } else if (frame.register === Register.LIVE_VALUES && frame.data.length >= 12) {
       telemetry.voltage = this.bytesToFloat(frame.data, 0);
       telemetry.current = this.bytesToFloat(frame.data, 4);
       telemetry.power = this.bytesToFloat(frame.data, 8);
     } else if (frame.register === Register.TEMPERATURE && frame.data.length >= 4) {
       telemetry.temperature = this.bytesToFloat(frame.data, 0);
+    } else if (frame.register === Register.BRIGHTNESS && frame.data.length >= 1) {
+      telemetry.brightness = frame.data[0];
+    } else if (frame.register === Register.BUZZER && frame.data.length >= 1) {
+      telemetry.buzzer = frame.data[0];
+    } else if (frame.register === Register.METERING && frame.data.length >= 1) {
+      telemetry.meteringOn = frame.data[0] === 1;
+    } else if (frame.register === Register.MAX_VOLTAGE && frame.data.length >= 4) {
+      telemetry.maxVoltage = this.bytesToFloat(frame.data, 0);
+    } else if (frame.register === Register.MAX_CURRENT && frame.data.length >= 4) {
+      telemetry.maxCurrent = this.bytesToFloat(frame.data, 0);
     } else if (frame.register === Register.OUTPUT_STATE && frame.data.length >= 1) {
       telemetry.outputOn = frame.data[0] === 1;
     } else if (frame.register === Register.MODE && frame.data.length >= 1) {
@@ -364,13 +387,34 @@ class IPS3608Protocol {
       telemetry.power = this.bytesToFloat(frame.data, 20);
       telemetry.temperature = this.bytesToFloat(frame.data, 24);
 
-      // Hardware protection limits if populated in frame (offsets 76..95)
+      // Hardware Preset Slots M1..M6 (offsets 28..75)
+      if (frame.data.length >= 76) {
+        const presets = [];
+        for (let s = 1; s <= 6; s++) {
+          const vOffset = 28 + (s - 1) * 8;
+          presets.push({
+            slot: s,
+            voltage: this.bytesToFloat(frame.data, vOffset),
+            current: this.bytesToFloat(frame.data, vOffset + 4)
+          });
+        }
+        telemetry.presets = presets;
+      }
+
+      // Hardware protection limits (offsets 76..95: OVP, OCP, OPP, OTP, LVP)
       if (frame.data.length >= 96) {
-        telemetry.oppLimit = this.bytesToFloat(frame.data, 76);
-        telemetry.ovpLimit = this.bytesToFloat(frame.data, 80);
-        telemetry.ocpLimit = this.bytesToFloat(frame.data, 84);
+        telemetry.ovpLimit = this.bytesToFloat(frame.data, 76);
+        telemetry.ocpLimit = this.bytesToFloat(frame.data, 80);
+        telemetry.oppLimit = this.bytesToFloat(frame.data, 84);
         telemetry.otpLimit = this.bytesToFloat(frame.data, 88);
         telemetry.lvpLimit = this.bytesToFloat(frame.data, 92);
+      }
+
+      // Display Brightness (96), Buzzer Volume (97), Metering Active (98)
+      if (frame.data.length >= 99) {
+        telemetry.brightness = frame.data[96];
+        telemetry.buzzer = frame.data[97];
+        telemetry.meteringOn = frame.data[98] === 1;
       }
 
       if (frame.data.length >= 107) {
@@ -399,13 +443,15 @@ class IPS3608Protocol {
         telemetry.maxCurrent = this.bytesToFloat(frame.data, 115);
       }
 
-      // Secondary threshold slots (offsets 119..138)
+      // Hardware maximum bounds for protection limits (offsets 119..138)
       if (frame.data.length >= 139) {
-        telemetry.ovpLimit = this.bytesToFloat(frame.data, 119);
-        telemetry.ocpLimit = this.bytesToFloat(frame.data, 123);
-        telemetry.otpLimit = this.bytesToFloat(frame.data, 127);
-        telemetry.lvpLimit = this.bytesToFloat(frame.data, 131);
-        telemetry.oppLimit = this.bytesToFloat(frame.data, 135);
+        telemetry.maxLimits = {
+          ovp: this.bytesToFloat(frame.data, 119),
+          ocp: this.bytesToFloat(frame.data, 123),
+          opp: this.bytesToFloat(frame.data, 127),
+          otp: this.bytesToFloat(frame.data, 131),
+          lvp: this.bytesToFloat(frame.data, 135)
+        };
       }
     }
 

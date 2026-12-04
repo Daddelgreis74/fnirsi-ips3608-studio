@@ -29,6 +29,7 @@ const state = {
   outputOn: false,
   targetVoltage: 12.00,
   targetCurrent: 2.00,
+  inputVoltage: 0.00,
   actualVoltage: 0.00,
   actualCurrent: 0.00,
   actualPower: 0.00,
@@ -37,6 +38,35 @@ const state = {
   capacityAh: 0.00,
   energyWh: 0.00,
   startTime: null,
+  brightness: 15,
+  buzzer: 1,
+  meteringOn: false,
+  maxVoltage: 36.0,
+  maxCurrent: 8.2,
+  maxPower: 300.0,
+  maxLimits: {
+    ovp: 38.0,
+    ocp: 8.5,
+    opp: 320.0,
+    otp: 95.0,
+    lvp: 36.0
+  },
+  hwPresets: [],
+  hwPresetSaveMode: false,
+
+  // Scope & Automation State
+  scopeZoom: 1.0,
+  scopeHoverX: null,
+  activeTab: 'scope',
+  automation: {
+    active: null,
+    timer: null,
+    steps: [],
+    stepIndex: 0,
+    cycle: 1,
+    totalCycles: 1,
+    autoOff: true
+  },
 
   // Serial Communication Buffers
   readBuffer: new Uint8Array(0),
@@ -119,7 +149,9 @@ const elements = {
   barPower: document.getElementById('barPower'),
 
   modeBadge: document.getElementById('modeBadge'),
+  vinBadge: document.getElementById('vinBadge'),
   tempBadge: document.getElementById('tempBadge'),
+  meteringBadge: document.getElementById('meteringBadge'),
   dispCapacityAh: document.getElementById('dispCapacityAh'),
   dispEnergyWh: document.getElementById('dispEnergyWh'),
   dispUptime: document.getElementById('dispUptime'),
@@ -145,6 +177,10 @@ const elements = {
   inputLimitLvp: document.getElementById('inputLimitLvp'),
   sliderBrightness: document.getElementById('sliderBrightness'),
   dispBrightnessVal: document.getElementById('dispBrightnessVal'),
+  sliderBuzzer: document.getElementById('sliderBuzzer'),
+  dispBuzzerVal: document.getElementById('dispBuzzerVal'),
+  btnSaveHwPresetMode: document.getElementById('btnSaveHwPresetMode'),
+  hwPresetsGrid: document.getElementById('hwPresetsGrid'),
 
   inputTargetVoltage: document.getElementById('inputTargetVoltage'),
   sliderVoltage: document.getElementById('sliderVoltage'),
@@ -152,11 +188,37 @@ const elements = {
   sliderCurrent: document.getElementById('sliderCurrent'),
 
   scopeCanvas: document.getElementById('scopeCanvas'),
+  scopeControlsBar: document.getElementById('scopeControlsBar'),
   timebaseSelect: document.getElementById('timebaseSelect'),
   btnToggleLog: document.getElementById('btnToggleLog'),
   btnRecordText: document.getElementById('btnRecordText'),
   logCounter: document.getElementById('logCounter'),
-  btnExportCsv: document.getElementById('btnExportCsv')
+  btnExportCsv: document.getElementById('btnExportCsv'),
+
+  // Paket B: Tabs, Sweep & Sequencer
+  tabBtnScope: document.getElementById('tabBtnScope'),
+  tabBtnSweep: document.getElementById('tabBtnSweep'),
+  tabBtnSequencer: document.getElementById('tabBtnSequencer'),
+  tabPaneScope: document.getElementById('tabPaneScope'),
+  tabPaneSweep: document.getElementById('tabPaneSweep'),
+  tabPaneSequencer: document.getElementById('tabPaneSequencer'),
+  automationRunningBadge: document.getElementById('automationRunningBadge'),
+  sweepMode: document.getElementById('sweepMode'),
+  sweepFixedLabel: document.getElementById('sweepFixedLabel'),
+  sweepFixedVal: document.getElementById('sweepFixedVal'),
+  sweepStart: document.getElementById('sweepStart'),
+  sweepStop: document.getElementById('sweepStop'),
+  sweepStep: document.getElementById('sweepStep'),
+  sweepDwell: document.getElementById('sweepDwell'),
+  sweepAutoOff: document.getElementById('sweepAutoOff'),
+  sweepProgressText: document.getElementById('sweepProgressText'),
+  btnToggleSweep: document.getElementById('btnToggleSweep'),
+  seqCycles: document.getElementById('seqCycles'),
+  seqAutoOff: document.getElementById('seqAutoOff'),
+  btnAddSeqRow: document.getElementById('btnAddSeqRow'),
+  seqTableBody: document.getElementById('seqTableBody'),
+  seqProgressText: document.getElementById('seqProgressText'),
+  btnToggleSeq: document.getElementById('btnToggleSeq')
 };
 
 // ==========================================================================
@@ -561,6 +623,7 @@ function toggleKeyLock() {
 }
 
 async function disconnectSerial(skipUnlock = false) {
+  stopAutomation('disconnect');
   if (connectTimeoutTimer) {
     clearTimeout(connectTimeoutTimer);
     connectTimeoutTimer = null;
@@ -607,6 +670,16 @@ async function disconnectSerial(skipUnlock = false) {
   state.protection = { code: 0, ovp: false, ocp: false, opp: false, otp: false, scp: false, lvp: false };
   state.deviceInfo = { model: 'IPS3608', firmware: '', serial: '' };
   updateTelemetryDisplays();
+  renderHwPresets();
+  updateAutomationUI();
+  if (elements.dispBuzzerVal) {
+    elements.dispBuzzerVal.textContent = state.buzzer === 0 ? t('modal.buzzer_off') : String(state.buzzer);
+  }
+  if (elements.sweepFixedLabel && elements.sweepMode) {
+    elements.sweepFixedLabel.textContent = elements.sweepMode.value === 'current'
+      ? t('sweep.fixed_v')
+      : t('sweep.fixed_a');
+  }
 }
 
 const MAX_READ_BUFFER_BYTES = 4096;
@@ -709,7 +782,47 @@ function startPolling() {
 // Telemetry & UI Dispatcher
 // ==========================================================================
 
+function applyDynamicHardwareLimits() {
+  const maxV = state.maxVoltage > 0.5 ? state.maxVoltage : 36.0;
+  const maxA = state.maxCurrent > 0.1 ? state.maxCurrent : 8.2;
+  if (elements.inputTargetVoltage) elements.inputTargetVoltage.max = maxV.toFixed(2);
+  if (elements.sliderVoltage) elements.sliderVoltage.max = maxV.toFixed(2);
+  if (elements.inputTargetCurrent) elements.inputTargetCurrent.max = maxA.toFixed(2);
+  if (elements.sliderCurrent) elements.sliderCurrent.max = maxA.toFixed(2);
+
+  const ml = state.maxLimits || {};
+  if (elements.inputLimitOvp && ml.ovp > 0.5) elements.inputLimitOvp.max = ml.ovp.toFixed(2);
+  if (elements.inputLimitOcp && ml.ocp > 0.1) elements.inputLimitOcp.max = ml.ocp.toFixed(2);
+  if (elements.inputLimitOpp && ml.opp > 1.0) elements.inputLimitOpp.max = ml.opp.toFixed(1);
+  if (elements.inputLimitOtp && ml.otp > 20.0) elements.inputLimitOtp.max = ml.otp.toFixed(1);
+  if (elements.inputLimitLvp && ml.lvp > 0.5) elements.inputLimitLvp.max = ml.lvp.toFixed(2);
+}
+
+function renderHwPresets() {
+  if (elements.btnSaveHwPresetMode) {
+    elements.btnSaveHwPresetMode.classList.toggle('active', state.hwPresetSaveMode);
+    elements.btnSaveHwPresetMode.textContent = state.hwPresetSaveMode
+      ? t('control.hw_presets_saving')
+      : t('control.hw_presets_save');
+  }
+  if (!elements.hwPresetsGrid) return;
+  const buttons = elements.hwPresetsGrid.querySelectorAll('.hw-preset-btn');
+  buttons.forEach((btn) => {
+    const slot = parseInt(btn.getAttribute('data-slot'), 10);
+    const preset = (state.hwPresets || []).find((p) => p.slot === slot);
+    btn.classList.toggle('hw-preset-save-mode', state.hwPresetSaveMode);
+    if (preset && Number.isFinite(preset.voltage) && Number.isFinite(preset.current)) {
+      btn.textContent = `M${slot} ${preset.voltage.toFixed(1)}V/${preset.current.toFixed(1)}A`;
+    } else {
+      btn.textContent = `M${slot} --`;
+    }
+  });
+}
+
 function applyTelemetry(data) {
+  if (data.inputVoltage !== undefined && Number.isFinite(data.inputVoltage)) {
+    state.inputVoltage = data.inputVoltage;
+  }
   if (data.voltage !== undefined) state.actualVoltage = data.voltage;
   if (data.current !== undefined) state.actualCurrent = data.current;
   if (data.power !== undefined) state.actualPower = data.power;
@@ -718,17 +831,60 @@ function applyTelemetry(data) {
   if (data.mode !== undefined) state.mode = data.mode;
   if (data.capacityAh !== undefined) state.capacityAh = data.capacityAh;
   if (data.energyWh !== undefined) state.energyWh = data.energyWh;
+  if (data.meteringOn !== undefined) state.meteringOn = !!data.meteringOn;
+
+  if (data.brightness !== undefined && data.brightness <= 20) {
+    state.brightness = data.brightness;
+    if (elements.sliderBrightness && document.activeElement !== elements.sliderBrightness) {
+      elements.sliderBrightness.value = String(data.brightness);
+      if (elements.dispBrightnessVal) elements.dispBrightnessVal.textContent = String(data.brightness);
+    }
+  }
+  if (data.buzzer !== undefined && data.buzzer <= 6) {
+    state.buzzer = data.buzzer;
+    if (elements.sliderBuzzer && document.activeElement !== elements.sliderBuzzer) {
+      elements.sliderBuzzer.value = String(data.buzzer);
+      if (elements.dispBuzzerVal) {
+        elements.dispBuzzerVal.textContent = data.buzzer === 0 ? t('modal.buzzer_off') : String(data.buzzer);
+      }
+    }
+  }
+
+  let limitsChanged = false;
+  if (data.maxVoltage !== undefined && data.maxVoltage > 0.5 && data.maxVoltage <= 120) {
+    state.maxVoltage = data.maxVoltage;
+    limitsChanged = true;
+  }
+  if (data.maxCurrent !== undefined && data.maxCurrent > 0.1 && data.maxCurrent <= 50) {
+    state.maxCurrent = data.maxCurrent;
+    limitsChanged = true;
+  }
+  if (data.maxLimits) {
+    const ml = data.maxLimits;
+    if (ml.ovp > 0.5 && ml.ovp <= 120) state.maxLimits.ovp = ml.ovp;
+    if (ml.ocp > 0.1 && ml.ocp <= 50) state.maxLimits.ocp = ml.ocp;
+    if (ml.opp > 1.0 && ml.opp <= 2000) state.maxLimits.opp = ml.opp;
+    if (ml.otp > 20.0 && ml.otp <= 150) state.maxLimits.otp = ml.otp;
+    if (ml.lvp > 0.5 && ml.lvp <= 120) state.maxLimits.lvp = ml.lvp;
+    limitsChanged = true;
+  }
+  if (limitsChanged) applyDynamicHardwareLimits();
+
+  if (Array.isArray(data.presets)) {
+    state.hwPresets = data.presets;
+    renderHwPresets();
+  }
 
   // Sync setpoints from device if user is not actively editing sliders
   if (!state.lastUserEditTime || (Date.now() - state.lastUserEditTime > 1500)) {
-    if (data.targetVoltage !== undefined && data.targetVoltage >= 0 && data.targetVoltage <= 36.0) {
+    if (data.targetVoltage !== undefined && data.targetVoltage >= 0 && data.targetVoltage <= state.maxVoltage) {
       state.targetVoltage = data.targetVoltage;
       if (document.activeElement !== elements.inputTargetVoltage) {
         elements.inputTargetVoltage.value = data.targetVoltage.toFixed(2);
       }
       elements.sliderVoltage.value = data.targetVoltage;
     }
-    if (data.targetCurrent !== undefined && data.targetCurrent >= 0 && data.targetCurrent <= 8.2) {
+    if (data.targetCurrent !== undefined && data.targetCurrent >= 0 && data.targetCurrent <= state.maxCurrent) {
       state.targetCurrent = data.targetCurrent;
       if (document.activeElement !== elements.inputTargetCurrent) {
         elements.inputTargetCurrent.value = data.targetCurrent.toFixed(2);
@@ -757,9 +913,22 @@ function applyTelemetry(data) {
 
   if (data.protection !== undefined) {
     state.protection = data.protection;
+    if (data.protection.code !== 0 && state.automation.active) {
+      stopAutomation('protection');
+    }
   }
 
   updateTelemetryDisplays();
+  renderHwPresets();
+  updateAutomationUI();
+  if (elements.dispBuzzerVal) {
+    elements.dispBuzzerVal.textContent = state.buzzer === 0 ? t('modal.buzzer_off') : String(state.buzzer);
+  }
+  if (elements.sweepFixedLabel && elements.sweepMode) {
+    elements.sweepFixedLabel.textContent = elements.sweepMode.value === 'current'
+      ? t('sweep.fixed_v')
+      : t('sweep.fixed_a');
+  }
   recordHistoryPoint();
 }
 
@@ -769,14 +938,25 @@ function updateTelemetryDisplays() {
   elements.dispActualPower.textContent = state.actualPower.toFixed(2);
 
   // Meter bars
-  elements.barVoltage.style.width = Math.min(100, (state.actualVoltage / 36.0) * 100) + '%';
-  elements.barCurrent.style.width = Math.min(100, (state.actualCurrent / 8.2) * 100) + '%';
-  elements.barPower.style.width = Math.min(100, (state.actualPower / 300.0) * 100) + '%';
+  const vMax = state.maxVoltage > 0.5 ? state.maxVoltage : 36.0;
+  const aMax = state.maxCurrent > 0.1 ? state.maxCurrent : 8.2;
+  elements.barVoltage.style.width = Math.min(100, (state.actualVoltage / vMax) * 100) + '%';
+  elements.barCurrent.style.width = Math.min(100, (state.actualCurrent / aMax) * 100) + '%';
+  elements.barPower.style.width = Math.min(100, (state.actualPower / state.maxPower) * 100) + '%';
 
   // Badges
+  if (elements.vinBadge) {
+    elements.vinBadge.textContent = state.inputVoltage > 0.1
+      ? `IN ${state.inputVoltage.toFixed(1)} V`
+      : 'IN --.- V';
+  }
   elements.modeBadge.textContent = `${state.mode} ${t('telemetry.mode_suffix')}`;
   elements.modeBadge.className = 'badge ' + (state.mode === 'CC' ? 'badge-cc' : 'badge-cv');
   elements.tempBadge.textContent = `🌡️ ${state.temperature.toFixed(1)} °C`;
+  if (elements.meteringBadge) {
+    elements.meteringBadge.textContent = state.meteringOn ? t('acc.metering_on') : t('acc.metering_off');
+    elements.meteringBadge.classList.toggle('badge-metering-on', state.meteringOn);
+  }
 
   elements.dispCapacityAh.textContent = state.capacityAh.toFixed(3) + ' Ah';
   elements.dispEnergyWh.textContent = state.energyWh.toFixed(3) + ' Wh';
@@ -845,7 +1025,8 @@ let voltageTxTimer = null;
 let currentTxTimer = null;
 
 function setTargetVoltage(v, immediate = true) {
-  const val = Math.max(0, Math.min(36.0, parseFloat(v) || 0));
+  const maxV = state.maxVoltage > 0.5 ? state.maxVoltage : 36.0;
+  const val = Math.max(0, Math.min(maxV, parseFloat(v) || 0));
   state.targetVoltage = val;
   state.lastUserEditTime = Date.now();
   elements.inputTargetVoltage.value = val.toFixed(2);
@@ -868,7 +1049,8 @@ function setTargetVoltage(v, immediate = true) {
 }
 
 function setTargetCurrent(a, immediate = true) {
-  const val = Math.max(0, Math.min(8.2, parseFloat(a) || 0));
+  const maxA = state.maxCurrent > 0.1 ? state.maxCurrent : 8.2;
+  const val = Math.max(0, Math.min(maxA, parseFloat(a) || 0));
   state.targetCurrent = val;
   state.lastUserEditTime = Date.now();
   elements.inputTargetCurrent.value = val.toFixed(2);
@@ -897,6 +1079,16 @@ function toggleMasterOutput() {
   if (newState) {
     state.protection = { code: 0, ovp: false, ocp: false, opp: false, otp: false, scp: false, lvp: false };
     updateTelemetryDisplays();
+  renderHwPresets();
+  updateAutomationUI();
+  if (elements.dispBuzzerVal) {
+    elements.dispBuzzerVal.textContent = state.buzzer === 0 ? t('modal.buzzer_off') : String(state.buzzer);
+  }
+  if (elements.sweepFixedLabel && elements.sweepMode) {
+    elements.sweepFixedLabel.textContent = elements.sweepMode.value === 'current'
+      ? t('sweep.fixed_v')
+      : t('sweep.fixed_a');
+  }
   }
 
   if (state.connected) {
@@ -913,6 +1105,16 @@ async function resetCapacityCounter() {
   state.capacityAh = 0.00;
   state.energyWh = 0.00;
   updateTelemetryDisplays();
+  renderHwPresets();
+  updateAutomationUI();
+  if (elements.dispBuzzerVal) {
+    elements.dispBuzzerVal.textContent = state.buzzer === 0 ? t('modal.buzzer_off') : String(state.buzzer);
+  }
+  if (elements.sweepFixedLabel && elements.sweepMode) {
+    elements.sweepFixedLabel.textContent = elements.sweepMode.value === 'current'
+      ? t('sweep.fixed_v')
+      : t('sweep.fixed_a');
+  }
 
   if (state.connected) {
     ensurePcControlMode();
@@ -978,11 +1180,18 @@ async function refreshProtectionLimits() {
 }
 
 async function saveProtectionLimits() {
-  const ovp = Math.max(0, Math.min(38.0, parseFloat(elements.inputLimitOvp.value) || 38.0));
-  const ocp = Math.max(0, Math.min(8.5, parseFloat(elements.inputLimitOcp.value) || 8.2));
-  const opp = Math.max(0, Math.min(320.0, parseFloat(elements.inputLimitOpp.value) || 300.0));
-  const otp = Math.max(30.0, Math.min(95.0, parseFloat(elements.inputLimitOtp.value) || 80.0));
-  const lvp = Math.max(0, Math.min(36.0, parseFloat(elements.inputLimitLvp.value) || 0.0));
+  const ml = state.maxLimits || {};
+  const maxOvp = ml.ovp > 0.5 ? ml.ovp : 38.0;
+  const maxOcp = ml.ocp > 0.1 ? ml.ocp : 8.5;
+  const maxOpp = ml.opp > 1.0 ? ml.opp : 320.0;
+  const maxOtp = ml.otp > 20.0 ? ml.otp : 95.0;
+  const maxLvp = ml.lvp > 0.5 ? ml.lvp : 36.0;
+
+  const ovp = Math.max(0, Math.min(maxOvp, parseFloat(elements.inputLimitOvp.value) || 38.0));
+  const ocp = Math.max(0, Math.min(maxOcp, parseFloat(elements.inputLimitOcp.value) || 8.2));
+  const opp = Math.max(0, Math.min(maxOpp, parseFloat(elements.inputLimitOpp.value) || 300.0));
+  const otp = Math.max(30.0, Math.min(maxOtp, parseFloat(elements.inputLimitOtp.value) || 80.0));
+  const lvp = Math.max(0, Math.min(maxLvp, parseFloat(elements.inputLimitLvp.value) || 0.0));
 
   state.protectionLimits = { ovp, ocp, opp, otp, lvp };
 
@@ -1088,7 +1297,8 @@ function drawScope(ts = 0) {
   }
 
   const now = Date.now();
-  const startTime = now - (state.timebaseSeconds * 1000);
+  const windowMs = (state.timebaseSeconds * 1000) / Math.max(1, state.scopeZoom);
+  const startTime = now - windowMs;
   const maxV = Math.max(10, Math.ceil(state.targetVoltage * 1.2));
   const maxA = Math.max(2, Math.ceil(state.targetCurrent * 1.2));
 
@@ -1099,10 +1309,12 @@ function drawScope(ts = 0) {
   ctx.shadowBlur = 8;
   ctx.beginPath();
 
-  state.history.forEach((pt, idx) => {
-    const x = ((pt.time - startTime) / (state.timebaseSeconds * 1000)) * w;
+  let startedV = false;
+  state.history.forEach((pt) => {
+    if (pt.time < startTime) return;
+    const x = ((pt.time - startTime) / windowMs) * w;
     const y = h - ((pt.v / maxV) * (h - 20)) - 10;
-    if (idx === 0) ctx.moveTo(x, y);
+    if (!startedV) { ctx.moveTo(x, y); startedV = true; }
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
@@ -1115,14 +1327,60 @@ function drawScope(ts = 0) {
   ctx.shadowBlur = 8;
   ctx.beginPath();
 
-  state.history.forEach((pt, idx) => {
-    const x = ((pt.time - startTime) / (state.timebaseSeconds * 1000)) * w;
+  let startedA = false;
+  state.history.forEach((pt) => {
+    if (pt.time < startTime) return;
+    const x = ((pt.time - startTime) / windowMs) * w;
     const y = h - ((pt.a / maxA) * (h - 20)) - 10;
-    if (idx === 0) ctx.moveTo(x, y);
+    if (!startedA) { ctx.moveTo(x, y); startedA = true; }
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
   ctx.shadowBlur = 0;
+
+  // Zoom badge
+  if (state.scopeZoom > 1.05) {
+    ctx.fillStyle = 'rgba(10, 15, 28, 0.85)';
+    ctx.fillRect(w - 64, 8, 56, 20);
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.4)';
+    ctx.strokeRect(w - 64, 8, 56, 20);
+    ctx.fillStyle = '#00f0ff';
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText(`${state.scopeZoom.toFixed(1)}x`, w - 54, 22);
+  }
+
+  // Interactive Hover Crosshair & Value Readout
+  if (state.scopeHoverX !== null && state.scopeHoverX >= 0 && state.scopeHoverX <= w) {
+    const hoverTime = startTime + (state.scopeHoverX / w) * windowMs;
+    let nearest = null;
+    let minDiff = Infinity;
+    for (const pt of state.history) {
+      if (pt.time < startTime) continue;
+      const diff = Math.abs(pt.time - hoverTime);
+      if (diff < minDiff) { minDiff = diff; nearest = pt; }
+    }
+    if (nearest) {
+      const px = ((nearest.time - startTime) / windowMs) * w;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const label = `${nearest.v.toFixed(2)} V | ${nearest.a.toFixed(3)} A | ${(nearest.v * nearest.a).toFixed(2)} W`;
+      const boxW = Math.max(210, label.length * 7 + 16);
+      const boxX = Math.min(w - boxW - 8, Math.max(8, px + 10));
+      ctx.fillStyle = 'rgba(10, 15, 28, 0.9)';
+      ctx.fillRect(boxX, 8, boxW, 24);
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.45)';
+      ctx.strokeRect(boxX, 8, boxW, 24);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 11px monospace';
+      ctx.fillText(label, boxX + 8, 24);
+    }
+  }
 
   requestAnimationFrame(drawScope);
 }
@@ -1200,6 +1458,16 @@ function refreshDynamicTexts() {
   updateUpdaterUI();
   updateOutputState(state.outputOn);
   updateTelemetryDisplays();
+  renderHwPresets();
+  updateAutomationUI();
+  if (elements.dispBuzzerVal) {
+    elements.dispBuzzerVal.textContent = state.buzzer === 0 ? t('modal.buzzer_off') : String(state.buzzer);
+  }
+  if (elements.sweepFixedLabel && elements.sweepMode) {
+    elements.sweepFixedLabel.textContent = elements.sweepMode.value === 'current'
+      ? t('sweep.fixed_v')
+      : t('sweep.fixed_a');
+  }
   elements.btnRecordText.textContent = state.logging ? t('scope.rec_stop') : t('scope.rec_start');
   elements.logCounter.textContent = state.logData.length > 0
     ? t('scope.log_count', { count: state.logData.length })
@@ -1306,6 +1574,16 @@ function initEvents() {
           state.protection = { code: 0, ovp: false, ocp: false, opp: false, otp: false, scp: false, lvp: false };
           state.deviceInfo = { model: 'IPS3608', firmware: '', serial: '' };
           updateTelemetryDisplays();
+  renderHwPresets();
+  updateAutomationUI();
+  if (elements.dispBuzzerVal) {
+    elements.dispBuzzerVal.textContent = state.buzzer === 0 ? t('modal.buzzer_off') : String(state.buzzer);
+  }
+  if (elements.sweepFixedLabel && elements.sweepMode) {
+    elements.sweepFixedLabel.textContent = elements.sweepMode.value === 'current'
+      ? t('sweep.fixed_v')
+      : t('sweep.fixed_a');
+  }
           refreshPortList();
         }
       }
@@ -1343,11 +1621,69 @@ function initEvents() {
     });
   });
 
-  // Scope Timebase
+  // Hardware EEPROM Presets M1..M6
+  if (elements.btnSaveHwPresetMode) {
+    elements.btnSaveHwPresetMode.addEventListener('click', () => {
+      state.hwPresetSaveMode = !state.hwPresetSaveMode;
+      renderHwPresets();
+    });
+  }
+  if (elements.hwPresetsGrid) {
+    elements.hwPresetsGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.hw-preset-btn');
+      if (!btn) return;
+      const slot = parseInt(btn.getAttribute('data-slot'), 10);
+      if (!slot) return;
+      if (state.hwPresetSaveMode) {
+        if (state.connected) {
+          ensurePcControlMode();
+          const { vFrame, aFrame } = IPS3608Protocol.setDevicePreset(slot, state.targetVoltage, state.targetCurrent);
+          sendFrame(vFrame, true);
+          sendFrame(aFrame, true);
+          setTimeout(() => {
+            if (state.connected) sendFrame(IPS3608Protocol.queryAll(), true);
+          }, 180);
+        }
+        state.hwPresetSaveMode = false;
+        renderHwPresets();
+      } else {
+        const preset = (state.hwPresets || []).find((p) => p.slot === slot);
+        if (preset && Number.isFinite(preset.voltage) && Number.isFinite(preset.current)) {
+          setTargetVoltage(preset.voltage, true);
+          setTargetCurrent(preset.current, true);
+        }
+      }
+    });
+  }
+
+  // Scope Timebase, Zoom & Hover Crosshair
   elements.timebaseSelect.addEventListener('change', (e) => {
     state.timebaseSeconds = parseInt(e.target.value, 10);
     scopeNeedsRedraw = true;
   });
+
+  if (elements.scopeCanvas) {
+    elements.scopeCanvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.25 : 0.8;
+      state.scopeZoom = Math.max(1.0, Math.min(10.0, state.scopeZoom * factor));
+      scopeNeedsRedraw = true;
+    }, { passive: false });
+    elements.scopeCanvas.addEventListener('mousemove', (e) => {
+      const rect = elements.scopeCanvas.getBoundingClientRect();
+      if (rect.width > 0) {
+        state.scopeHoverX = ((e.clientX - rect.left) / rect.width) * elements.scopeCanvas.width;
+        scopeNeedsRedraw = true;
+      }
+    });
+    elements.scopeCanvas.addEventListener('mouseleave', () => {
+      state.scopeHoverX = null;
+      scopeNeedsRedraw = true;
+    });
+  }
+
+  // Paket B: Tabs, Sweep & Sequencer
+  initAutomationEvents();
 
   // Data Logger
   elements.btnToggleLog.addEventListener('click', () => {
@@ -1408,6 +1744,35 @@ function initEvents() {
       }
     });
   }
+  if (elements.sliderBuzzer) {
+    const savedBuzzer = localStorage.getItem('buzzerLevel');
+    if (savedBuzzer !== null) {
+      const bVal = parseInt(savedBuzzer, 10);
+      state.buzzer = Number.isFinite(bVal) ? bVal : 1;
+      elements.sliderBuzzer.value = String(state.buzzer);
+      if (elements.dispBuzzerVal) {
+        elements.dispBuzzerVal.textContent = state.buzzer === 0 ? t('modal.buzzer_off') : String(state.buzzer);
+      }
+    }
+    elements.sliderBuzzer.addEventListener('input', (e) => {
+      const level = parseInt(e.target.value, 10);
+      if (elements.dispBuzzerVal) {
+        elements.dispBuzzerVal.textContent = level === 0 ? t('modal.buzzer_off') : String(level);
+      }
+    });
+    elements.sliderBuzzer.addEventListener('change', (e) => {
+      const level = parseInt(e.target.value, 10);
+      state.buzzer = level;
+      localStorage.setItem('buzzerLevel', String(level));
+      if (elements.dispBuzzerVal) {
+        elements.dispBuzzerVal.textContent = level === 0 ? t('modal.buzzer_off') : String(level);
+      }
+      if (state.connected) {
+        ensurePcControlMode();
+        sendFrame(IPS3608Protocol.setBuzzer(level), true);
+      }
+    });
+  }
   if (elements.modalProtectionSettings) {
     elements.modalProtectionSettings.addEventListener('click', (e) => {
       if (e.target === elements.modalProtectionSettings) {
@@ -1436,6 +1801,343 @@ function initEvents() {
       autoScanAndConnect();
     }
   }, 2500);
+}
+
+// ==========================================================================
+// Paket B: Sweep & List Sequencer Engine
+// ==========================================================================
+
+const DEFAULT_SEQ_ROWS = [
+  { voltage: 3.3, current: 1.0, dwellSec: 2.0 },
+  { voltage: 5.0, current: 1.0, dwellSec: 2.0 },
+  { voltage: 12.0, current: 1.5, dwellSec: 2.0 }
+];
+
+let seqRows = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem('ips3608SequencerConfig') || 'null');
+    if (raw && Array.isArray(raw.rows) && raw.rows.length > 0) return raw.rows;
+  } catch (e) {}
+  return DEFAULT_SEQ_ROWS.map(r => ({ ...r }));
+})();
+
+function switchScopeTab(tabName) {
+  state.activeTab = tabName;
+  const panes = {
+    scope: elements.tabPaneScope,
+    sweep: elements.tabPaneSweep,
+    sequencer: elements.tabPaneSequencer
+  };
+  const btns = {
+    scope: elements.tabBtnScope,
+    sweep: elements.tabBtnSweep,
+    sequencer: elements.tabBtnSequencer
+  };
+  Object.keys(panes).forEach((key) => {
+    if (panes[key]) panes[key].classList.toggle('hidden', key !== tabName);
+    if (btns[key]) btns[key].classList.toggle('active', key === tabName);
+  });
+  if (elements.scopeControlsBar) {
+    elements.scopeControlsBar.classList.toggle('hidden', tabName !== 'scope');
+  }
+  if (tabName === 'scope') {
+    resizeCanvas();
+  }
+}
+
+function saveSweepConfig() {
+  if (!elements.sweepMode) return;
+  try {
+    localStorage.setItem('ips3608SweepConfig', JSON.stringify({
+      mode: elements.sweepMode.value,
+      fixedValue: elements.sweepFixedVal ? elements.sweepFixedVal.value : '2.00',
+      start: elements.sweepStart ? elements.sweepStart.value : '1.00',
+      stop: elements.sweepStop ? elements.sweepStop.value : '12.00',
+      step: elements.sweepStep ? elements.sweepStep.value : '1.00',
+      dwellSec: elements.sweepDwell ? elements.sweepDwell.value : '1.0',
+      autoOff: elements.sweepAutoOff ? elements.sweepAutoOff.checked : true
+    }));
+  } catch (e) {}
+}
+
+function saveSeqConfig() {
+  try {
+    localStorage.setItem('ips3608SequencerConfig', JSON.stringify({
+      cycles: elements.seqCycles ? elements.seqCycles.value : '1',
+      autoOff: elements.seqAutoOff ? elements.seqAutoOff.checked : true,
+      rows: seqRows
+    }));
+  } catch (e) {}
+}
+
+function updateAutomationUI(reason = null) {
+  const auto = state.automation;
+  const isSweep = auto.active === 'sweep';
+  const isSeq = auto.active === 'sequencer';
+
+  if (elements.btnToggleSweep) {
+    elements.btnToggleSweep.textContent = isSweep ? t('sweep.stop_btn') : t('sweep.start_btn');
+    elements.btnToggleSweep.classList.toggle('btn-power-on', isSweep);
+  }
+  if (elements.btnToggleSeq) {
+    elements.btnToggleSeq.textContent = isSeq ? t('seq.stop_btn') : t('seq.start_btn');
+    elements.btnToggleSeq.classList.toggle('btn-power-on', isSeq);
+  }
+
+  if (elements.automationRunningBadge) {
+    if (auto.active && auto.steps.length > 0) {
+      const cur = auto.steps[Math.min(auto.stepIndex, auto.steps.length - 1)];
+      elements.automationRunningBadge.classList.remove('hidden');
+      elements.automationRunningBadge.textContent = isSweep
+        ? t('sweep.running', { step: auto.stepIndex + 1, total: auto.steps.length, v: cur.voltage.toFixed(2), a: cur.current.toFixed(2) })
+        : t('seq.running', { cycle: auto.cycle, cycles: auto.totalCycles === 0 ? '∞' : auto.totalCycles, step: auto.stepIndex + 1, total: auto.steps.length });
+    } else {
+      elements.automationRunningBadge.classList.add('hidden');
+      elements.automationRunningBadge.textContent = '';
+    }
+  }
+
+  if (elements.sweepProgressText && !isSweep) {
+    elements.sweepProgressText.textContent = reason === 'done-sweep'
+      ? t('sweep.done', { total: auto.steps.length })
+      : t('sweep.idle');
+  }
+  if (elements.seqProgressText && !isSeq) {
+    elements.seqProgressText.textContent = reason === 'done-seq'
+      ? t('seq.done')
+      : t('seq.idle');
+  }
+  if (isSweep && elements.sweepProgressText && auto.steps[auto.stepIndex]) {
+    const cur = auto.steps[auto.stepIndex];
+    elements.sweepProgressText.textContent = t('sweep.running', {
+      step: auto.stepIndex + 1,
+      total: auto.steps.length,
+      v: cur.voltage.toFixed(2),
+      a: cur.current.toFixed(2)
+    });
+  }
+  if (isSeq && elements.seqProgressText) {
+    elements.seqProgressText.textContent = t('seq.running', {
+      cycle: auto.cycle,
+      cycles: auto.totalCycles === 0 ? '∞' : auto.totalCycles,
+      step: auto.stepIndex + 1,
+      total: auto.steps.length
+    });
+  }
+
+  if (elements.seqTableBody) {
+    const rows = elements.seqTableBody.querySelectorAll('tr');
+    rows.forEach((tr, idx) => {
+      tr.classList.toggle('seq-row-active', isSeq && idx === auto.stepIndex);
+    });
+  }
+}
+
+function stopAutomation(reason = 'manual') {
+  const wasActive = state.automation.active;
+  if (state.automation.timer) {
+    clearTimeout(state.automation.timer);
+    state.automation.timer = null;
+  }
+  const autoOff = state.automation.autoOff;
+  state.automation.active = null;
+
+  if (wasActive && reason === 'completed' && autoOff && state.connected) {
+    sendFrame(IPS3608Protocol.setOutput(false), true);
+    updateOutputState(false);
+  }
+  updateAutomationUI(reason === 'completed' ? (wasActive === 'sweep' ? 'done-sweep' : 'done-seq') : null);
+}
+
+function runNextAutomationStep() {
+  const auto = state.automation;
+  if (!auto.active || !state.connected) {
+    stopAutomation('disconnect');
+    return;
+  }
+
+  if (auto.stepIndex >= auto.steps.length) {
+    if (auto.active === 'sequencer' && (auto.totalCycles === 0 || auto.cycle < auto.totalCycles)) {
+      auto.cycle += 1;
+      auto.stepIndex = 0;
+    } else {
+      stopAutomation('completed');
+      return;
+    }
+  }
+
+  const step = auto.steps[auto.stepIndex];
+  setTargetVoltage(step.voltage, true);
+  setTargetCurrent(step.current, true);
+  if (!state.outputOn) {
+    updateOutputState(true);
+    sendFrame(IPS3608Protocol.setOutput(true), true);
+  }
+  updateAutomationUI();
+
+  auto.timer = setTimeout(() => {
+    auto.stepIndex += 1;
+    runNextAutomationStep();
+  }, step.dwellMs);
+}
+
+function startSweep() {
+  if (state.automation.active === 'sweep') {
+    stopAutomation('manual');
+    return;
+  }
+  if (!state.connected) {
+    if (elements.sweepProgressText) elements.sweepProgressText.textContent = t('sweep.need_connect');
+    return;
+  }
+  if (state.automation.active) stopAutomation('switch');
+  saveSweepConfig();
+
+  const steps = IPS3608Automation.generateSweepSteps({
+    mode: elements.sweepMode ? elements.sweepMode.value : 'voltage',
+    fixedValue: elements.sweepFixedVal ? elements.sweepFixedVal.value : 2.0,
+    start: elements.sweepStart ? elements.sweepStart.value : 1.0,
+    stop: elements.sweepStop ? elements.sweepStop.value : 12.0,
+    step: elements.sweepStep ? elements.sweepStep.value : 1.0,
+    dwellSec: elements.sweepDwell ? elements.sweepDwell.value : 1.0,
+    maxV: state.maxVoltage,
+    maxA: state.maxCurrent
+  });
+  if (steps.length === 0) {
+    if (elements.sweepProgressText) elements.sweepProgressText.textContent = t('sweep.invalid');
+    return;
+  }
+
+  ensurePcControlMode();
+  state.automation = {
+    active: 'sweep',
+    timer: null,
+    steps,
+    stepIndex: 0,
+    cycle: 1,
+    totalCycles: 1,
+    autoOff: elements.sweepAutoOff ? elements.sweepAutoOff.checked : true
+  };
+  runNextAutomationStep();
+}
+
+function renderSeqTable() {
+  if (!elements.seqTableBody) return;
+  elements.seqTableBody.innerHTML = '';
+  seqRows.forEach((row, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${idx + 1}</td>
+      <td><input type="number" class="seq-v" min="0" max="${state.maxVoltage.toFixed(2)}" step="0.01" value="${Number(row.voltage).toFixed(2)}"></td>
+      <td><input type="number" class="seq-a" min="0" max="${state.maxCurrent.toFixed(2)}" step="0.01" value="${Number(row.current).toFixed(2)}"></td>
+      <td><input type="number" class="seq-d" min="0.2" max="3600" step="0.1" value="${Number(row.dwellSec).toFixed(1)}"></td>
+      <td><button type="button" class="btn-seq-del" data-idx="${idx}">×</button></td>
+    `;
+    tr.querySelector('.seq-v').addEventListener('change', (e) => {
+      seqRows[idx].voltage = parseFloat(e.target.value) || 0;
+      saveSeqConfig();
+    });
+    tr.querySelector('.seq-a').addEventListener('change', (e) => {
+      seqRows[idx].current = parseFloat(e.target.value) || 0;
+      saveSeqConfig();
+    });
+    tr.querySelector('.seq-d').addEventListener('change', (e) => {
+      seqRows[idx].dwellSec = Math.max(0.2, parseFloat(e.target.value) || 1);
+      saveSeqConfig();
+    });
+    tr.querySelector('.btn-seq-del').addEventListener('click', () => {
+      if (seqRows.length <= 1) return;
+      seqRows.splice(idx, 1);
+      saveSeqConfig();
+      renderSeqTable();
+    });
+    elements.seqTableBody.appendChild(tr);
+  });
+}
+
+function startSequencer() {
+  if (state.automation.active === 'sequencer') {
+    stopAutomation('manual');
+    return;
+  }
+  if (!state.connected) {
+    if (elements.seqProgressText) elements.seqProgressText.textContent = t('seq.need_connect');
+    return;
+  }
+  if (state.automation.active) stopAutomation('switch');
+  saveSeqConfig();
+
+  const normalized = IPS3608Automation.normalizeSequenceSteps(seqRows, {
+    maxV: state.maxVoltage,
+    maxA: state.maxCurrent,
+    cycles: elements.seqCycles ? elements.seqCycles.value : 1
+  });
+  if (normalized.steps.length === 0) return;
+
+  ensurePcControlMode();
+  state.automation = {
+    active: 'sequencer',
+    timer: null,
+    steps: normalized.steps,
+    stepIndex: 0,
+    cycle: 1,
+    totalCycles: normalized.cycles,
+    autoOff: elements.seqAutoOff ? elements.seqAutoOff.checked : true
+  };
+  runNextAutomationStep();
+}
+
+function initAutomationEvents() {
+  if (elements.tabBtnScope) elements.tabBtnScope.addEventListener('click', () => switchScopeTab('scope'));
+  if (elements.tabBtnSweep) elements.tabBtnSweep.addEventListener('click', () => switchScopeTab('sweep'));
+  if (elements.tabBtnSequencer) elements.tabBtnSequencer.addEventListener('click', () => switchScopeTab('sequencer'));
+
+  try {
+    const savedSweep = JSON.parse(localStorage.getItem('ips3608SweepConfig') || 'null');
+    if (savedSweep) {
+      if (elements.sweepMode && savedSweep.mode) elements.sweepMode.value = savedSweep.mode;
+      if (elements.sweepFixedVal && savedSweep.fixedValue !== undefined) elements.sweepFixedVal.value = savedSweep.fixedValue;
+      if (elements.sweepStart && savedSweep.start !== undefined) elements.sweepStart.value = savedSweep.start;
+      if (elements.sweepStop && savedSweep.stop !== undefined) elements.sweepStop.value = savedSweep.stop;
+      if (elements.sweepStep && savedSweep.step !== undefined) elements.sweepStep.value = savedSweep.step;
+      if (elements.sweepDwell && savedSweep.dwellSec !== undefined) elements.sweepDwell.value = savedSweep.dwellSec;
+      if (elements.sweepAutoOff && savedSweep.autoOff !== undefined) elements.sweepAutoOff.checked = !!savedSweep.autoOff;
+    }
+    const savedSeq = JSON.parse(localStorage.getItem('ips3608SequencerConfig') || 'null');
+    if (savedSeq) {
+      if (elements.seqCycles && savedSeq.cycles !== undefined) elements.seqCycles.value = savedSeq.cycles;
+      if (elements.seqAutoOff && savedSeq.autoOff !== undefined) elements.seqAutoOff.checked = !!savedSeq.autoOff;
+    }
+  } catch (e) {}
+
+  if (elements.sweepMode) {
+    const syncSweepLabel = () => {
+      if (elements.sweepFixedLabel) {
+        elements.sweepFixedLabel.textContent = elements.sweepMode.value === 'current'
+          ? t('sweep.fixed_v')
+          : t('sweep.fixed_a');
+      }
+      saveSweepConfig();
+    };
+    syncSweepLabel();
+    elements.sweepMode.addEventListener('change', syncSweepLabel);
+  }
+  [elements.sweepFixedVal, elements.sweepStart, elements.sweepStop, elements.sweepStep, elements.sweepDwell, elements.sweepAutoOff]
+    .filter(Boolean)
+    .forEach(el => el.addEventListener('change', saveSweepConfig));
+
+  if (elements.btnToggleSweep) elements.btnToggleSweep.addEventListener('click', startSweep);
+
+  renderSeqTable();
+  if (elements.btnAddSeqRow) {
+    elements.btnAddSeqRow.addEventListener('click', () => {
+      seqRows.push({ voltage: state.targetVoltage, current: state.targetCurrent, dwellSec: 2.0 });
+      saveSeqConfig();
+      renderSeqTable();
+    });
+  }
+  [elements.seqCycles, elements.seqAutoOff].filter(Boolean).forEach(el => el.addEventListener('change', saveSeqConfig));
+  if (elements.btnToggleSeq) elements.btnToggleSeq.addEventListener('click', startSequencer);
 }
 
 function exportCsv() {

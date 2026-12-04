@@ -1169,3 +1169,274 @@ body {
   background: var(--color-green);
   box-shadow: 0 0 10px var(--color-green);
 }
+
+/* Paket A: Input Voltage & Metering Badges */
+.badge-vin {
+  background: rgba(0, 215, 255, 0.1);
+  border: 1px solid rgba(0, 215, 255, 0.3);
+  color: var(--color-cyan);
+  font-family: var(--font-mono);
+}
+
+.badge-metering {
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  padding: 2px 7px;
+  margin-left: 6px;
+}
+
+.badge-metering-on {
+  background: rgba(0, 255, 136, 0.14);
+  border-color: rgba(0, 255, 136, 0.45);
+  color: var(--color-green);
+}
+
+/* Hardware EEPROM Presets M1..M6 */
+.hw-presets-block {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.hw-presets-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.btn-hw-save-mode {
+  background: rgba(18, 28, 48, 0.85);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-hw-save-mode:hover,
+.btn-hw-save-mode.active {
+  border-color: var(--color-amber);
+  color: var(--color-amber);
+  background: rgba(255, 170, 0, 0.14);
+}
+
+.hw-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.hw-preset-btn {
+  background: rgba(18, 28, 48, 0.7);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  padding: 6px 4px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-preset-btn:hover {
+  border-color: var(--color-cyan);
+  color: var(--color-cyan);
+}
+
+.hw-preset-btn.hw-preset-save-mode {
+  border-color: rgba(255, 170, 0, 0.6);
+  color: var(--color-amber);
+  background: rgba(255, 170, 0, 0.08);
+}
+
+/* Paket B: Scope / Sweep / Sequencer Tabs */
+.panel-tabs {
+  display: flex;
+  gap: 4px;
+  background: rgba(10, 15, 28, 0.85);
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+}
+
+.panel-tab {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.panel-tab:hover {
+  color: var(--text-main);
+}
+
+.panel-tab.active {
+  background: rgba(0, 215, 255, 0.18);
+  color: var(--color-cyan);
+}
+
+.tab-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.tab-pane.hidden,
+.hidden {
+  display: none !important;
+}
+
+.automation-running-badge {
+  padding: 3px 9px;
+  border-radius: 12px;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  background: rgba(0, 255, 136, 0.16);
+  border: 1px solid rgba(0, 255, 136, 0.45);
+  color: var(--color-green);
+}
+
+.automation-pane {
+  justify-content: space-between;
+}
+
+.automation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(10, 15, 28, 0.65);
+  border: 1px solid var(--border-subtle);
+}
+
+.automation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.auto-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.auto-field-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.auto-field input,
+.seq-table input {
+  background: rgba(18, 28, 48, 0.9);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.auto-field input:focus,
+.seq-table input:focus {
+  border-color: var(--color-cyan);
+}
+
+.auto-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.seq-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.seq-table-wrap {
+  flex: 1;
+  min-height: 120px;
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: rgba(10, 15, 28, 0.65);
+}
+
+.seq-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.seq-table th,
+.seq-table td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.seq-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+  background: rgba(18, 28, 48, 0.7);
+  position: sticky;
+  top: 0;
+}
+
+.seq-table input {
+  width: 76px;
+  padding: 4px 6px;
+}
+
+.seq-row-active {
+  background: rgba(0, 255, 136, 0.12);
+}
+
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+
+.btn-seq-del {
+  background: transparent;
+  border: 1px solid rgba(255, 51, 102, 0.35);
+  color: #ff7597;
+  border-radius: 5px;
+  padding: 2px 7px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.btn-seq-del:hover {
+  background: rgba(255, 51, 102, 0.2);
+}

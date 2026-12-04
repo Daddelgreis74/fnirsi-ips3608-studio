@@ -235,4 +235,68 @@ console.log('Running FNIRSI IPS3608 Protocol Tests...');
   console.log('✓ Updater semver & HTTPS GitHub allowlist verified');
 }
 
+// 14. Test Full 139-Byte 0xFF Frame (Presets M1..M6, Limits 76..95, Brightness/Buzzer/Metering, MaxLimits 119..138) & setBuzzer
+{
+  const payload = new Uint8Array(139);
+  payload.set(IPS3608Protocol.floatToBytes(24.5), 0); // Vin
+  // M1..M6 presets at offsets 28..75
+  payload.set(IPS3608Protocol.floatToBytes(3.3), 28);
+  payload.set(IPS3608Protocol.floatToBytes(1.2), 32);
+  payload.set(IPS3608Protocol.floatToBytes(20.0), 68); // M6 V
+  payload.set(IPS3608Protocol.floatToBytes(5.0), 72);  // M6 A
+
+  // Active Protection Limits (offsets 76..95: OVP, OCP, OPP, OTP, LVP)
+  payload.set(IPS3608Protocol.floatToBytes(33.0), 76);
+  payload.set(IPS3608Protocol.floatToBytes(6.5), 80);
+  payload.set(IPS3608Protocol.floatToBytes(210.0), 84);
+  payload.set(IPS3608Protocol.floatToBytes(75.0), 88);
+  payload.set(IPS3608Protocol.floatToBytes(4.5), 92);
+
+  // Brightness (96), Buzzer (97), Metering (98)
+  payload[96] = 18;
+  payload[97] = 4;
+  payload[98] = 1;
+
+  // Status
+  payload[107] = 1;
+  payload[108] = 0;
+  payload[109] = 1;
+
+  // Max V / Max A
+  payload.set(IPS3608Protocol.floatToBytes(36.0), 111);
+  payload.set(IPS3608Protocol.floatToBytes(8.2), 115);
+
+  // Max Protection Bounds (offsets 119..138) - MUST NOT overwrite 76..95 limits
+  payload.set(IPS3608Protocol.floatToBytes(38.0), 119);
+  payload.set(IPS3608Protocol.floatToBytes(8.5), 123);
+  payload.set(IPS3608Protocol.floatToBytes(320.0), 127);
+  payload.set(IPS3608Protocol.floatToBytes(95.0), 131);
+  payload.set(IPS3608Protocol.floatToBytes(36.0), 135);
+
+  const decoded = IPS3608Protocol.decodeTelemetry({ register: Register.ALL, data: payload });
+  assert.strictEqual(Math.round(decoded.inputVoltage * 10), 245);
+  assert.strictEqual(decoded.presets.length, 6);
+  assert.strictEqual(Math.round(decoded.presets[0].voltage * 10), 33);
+  assert.strictEqual(Math.round(decoded.presets[5].voltage * 10), 200);
+  assert.strictEqual(Math.round(decoded.ovpLimit * 10), 330, 'OVP limit must not be overwritten by maxLimits');
+  assert.strictEqual(Math.round(decoded.ocpLimit * 10), 65, 'OCP limit must not be overwritten by maxLimits');
+  assert.strictEqual(Math.round(decoded.oppLimit), 210, 'OPP limit must not be overwritten by maxLimits');
+  assert.strictEqual(Math.round(decoded.otpLimit), 75, 'OTP limit must not be overwritten by maxLimits');
+  assert.strictEqual(Math.round(decoded.lvpLimit * 10), 45, 'LVP limit must not be overwritten by maxLimits');
+  assert.strictEqual(decoded.brightness, 18);
+  assert.strictEqual(decoded.buzzer, 4);
+  assert.strictEqual(decoded.meteringOn, true);
+  assert.strictEqual(Math.round(decoded.maxLimits.ovp), 38);
+  assert.strictEqual(Math.round(decoded.maxLimits.opp), 320);
+
+  const buz = IPS3608Protocol.setBuzzer(3);
+  assert.strictEqual(buz[0], 0xF1);
+  assert.strictEqual(buz[1], CmdType.WRITE_BYTE);
+  assert.strictEqual(buz[2], Register.BUZZER);
+  assert.strictEqual(buz[3], 1);
+  assert.strictEqual(buz[4], 3);
+  assert.strictEqual(buz[5], (Register.BUZZER + 1 + 3) & 0xFF);
+  console.log('✓ Full 139-byte 0xFF layout (presets, limits vs maxLimits, buzzer/metering) verified');
+}
+
 console.log('\nAll protocol tests passed cleanly!');

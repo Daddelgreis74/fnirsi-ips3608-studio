@@ -23,7 +23,7 @@
       </div>
       <div class="brand-text">
         <h1>FNIRSI IPS3608 <span>STUDIO</span></h1>
-        <span class="version-tag">PRO CONTROL v1.8.2</span>
+        <span class="version-tag">PRO CONTROL v1.9.0</span>
         <button id="btnCheckUpdate" class="btn-update-chip" data-i18n-title="updater.check_title" title="Auf GitHub nach neuer Version suchen">
           <span id="btnCheckUpdateText" data-i18n="updater.check">🔄 Update</span>
         </button>
@@ -84,6 +84,7 @@
       <div class="panel-header">
         <h2 data-i18n="telemetry.title">IST-WERTE (TELEMETRIE)</h2>
         <div class="badge-cluster">
+          <span id="vinBadge" class="badge badge-vin" data-i18n-title="telemetry.vin_title" title="Eingangsspannung (0xC0)">IN --.- V</span>
           <span id="modeBadge" class="badge badge-cv">CV MODUS</span>
           <span id="tempBadge" class="badge badge-temp">🌡️ --.- °C</span>
         </div>
@@ -134,6 +135,7 @@
           <div class="acc-title-group">
             <span class="acc-icon">⚡</span>
             <span class="acc-title" data-i18n="acc.title">KAPAZITÄT & ENERGIE</span>
+            <span id="meteringBadge" class="badge badge-metering" data-i18n="acc.metering_off">AUS</span>
           </div>
           <button id="btnResetCapacity" class="btn-acc-reset" data-i18n-title="acc.reset_title" title="Hardware Ah/Wh Zähler im Gerät auf 0 zurücksetzen (CMD_11)">
             <span class="reset-icon">↺</span> <span data-i18n="acc.reset_btn">Zähler Reset</span>
@@ -244,18 +246,39 @@
           <button class="preset-btn" data-v="24.0" data-a="4.0">24V / 4A</button>
           <button class="preset-btn" data-v="36.0" data-a="8.0">36V / 8A</button>
         </div>
+
+        <!-- Device EEPROM Hardware Presets M1..M6 -->
+        <div class="hw-presets-block">
+          <div class="presets-header hw-presets-header">
+            <span data-i18n="control.hw_presets">GERÄTE-PRESETS (M1–M6)</span>
+            <button id="btnSaveHwPresetMode" class="btn-hw-save-mode" type="button" data-i18n="control.hw_presets_save">💾 Speichern</button>
+          </div>
+          <div id="hwPresetsGrid" class="hw-preset-grid">
+            <button class="hw-preset-btn" data-slot="1" type="button">M1 --</button>
+            <button class="hw-preset-btn" data-slot="2" type="button">M2 --</button>
+            <button class="hw-preset-btn" data-slot="3" type="button">M3 --</button>
+            <button class="hw-preset-btn" data-slot="4" type="button">M4 --</button>
+            <button class="hw-preset-btn" data-slot="5" type="button">M5 --</button>
+            <button class="hw-preset-btn" data-slot="6" type="button">M6 --</button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- RIGHT / BOTTOM: Live Waveform Oscilloscope & Session Data Logger -->
+    <!-- RIGHT / BOTTOM: Live Waveform Oscilloscope, Sweep & List Sequencer -->
     <section class="panel dc-panel scope-panel">
       <div class="panel-header">
         <div class="scope-legend">
-          <h2 data-i18n="scope.title">ECHTZEIT-GRAPH (SCOPE)</h2>
+          <div class="panel-tabs" role="tablist">
+            <button id="tabBtnScope" class="panel-tab active" data-tab="scope" type="button" data-i18n="tabs.scope">Scope</button>
+            <button id="tabBtnSweep" class="panel-tab" data-tab="sweep" type="button" data-i18n="tabs.sweep">Sweep</button>
+            <button id="tabBtnSequencer" class="panel-tab" data-tab="sequencer" type="button" data-i18n="tabs.sequencer">Sequencer</button>
+          </div>
+          <span id="automationRunningBadge" class="automation-running-badge hidden"></span>
           <span class="legend-item legend-v"><span class="dot"></span> <span data-i18n="scope.legend_v">Spannung (V)</span></span>
           <span class="legend-item legend-a"><span class="dot"></span> <span data-i18n="scope.legend_a">Strom (A)</span></span>
         </div>
-        <div class="scope-controls">
+        <div class="scope-controls" id="scopeControlsBar">
           <label data-i18n="scope.timewindow">Zeitfenster:</label>
           <select id="timebaseSelect" class="timebase-select">
             <option value="10" data-i18n="scope.sec_10">10 Sek</option>
@@ -266,23 +289,100 @@
         </div>
       </div>
 
-      <!-- 60 FPS HTML5 Canvas Graph -->
-      <div class="canvas-container">
-        <canvas id="scopeCanvas"></canvas>
+      <!-- TAB 1: Scope Canvas & Logger -->
+      <div id="tabPaneScope" class="tab-pane">
+        <div class="canvas-container" data-i18n-title="scope.zoom_hint" title="Mausrad: Zoom | Mauszeiger: Messwert">
+          <canvas id="scopeCanvas"></canvas>
+        </div>
+
+        <div class="logger-bar">
+          <div class="logger-status">
+            <button id="btnToggleLog" class="btn btn-record">
+              <span class="rec-dot"></span>
+              <span id="btnRecordText" data-i18n="scope.rec_start">Aufnahme starten</span>
+            </button>
+            <span id="logCounter" class="log-info" data-i18n="scope.log_count_init">0 Datenpunkte aufgezeichnet</span>
+          </div>
+          <button id="btnExportCsv" class="btn btn-export" disabled>
+            <span data-i18n="scope.export_csv">📥 CSV Exportieren</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Data Logger Toolbar -->
-      <div class="logger-bar">
-        <div class="logger-status">
-          <button id="btnToggleLog" class="btn btn-record">
-            <span class="rec-dot"></span>
-            <span id="btnRecordText" data-i18n="scope.rec_start">Aufnahme starten</span>
-          </button>
-          <span id="logCounter" class="log-info" data-i18n="scope.log_count_init">0 Datenpunkte aufgezeichnet</span>
+      <!-- TAB 2: Voltage / Current Sweep -->
+      <div id="tabPaneSweep" class="tab-pane automation-pane hidden">
+        <div class="automation-form">
+          <div class="automation-grid">
+            <label class="auto-field">
+              <span data-i18n="sweep.mode">Sweep-Modus</span>
+              <select id="sweepMode" class="timebase-select">
+                <option value="voltage" data-i18n="sweep.mode_v">Spannung (V)</option>
+                <option value="current" data-i18n="sweep.mode_a">Strom (A)</option>
+              </select>
+            </label>
+            <label class="auto-field">
+              <span id="sweepFixedLabel" data-i18n="sweep.fixed_a">Festes Stromlimit (A)</span>
+              <input type="number" id="sweepFixedVal" min="0" max="36" step="0.01" value="2.00">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="sweep.start">Startwert</span>
+              <input type="number" id="sweepStart" min="0" max="36" step="0.01" value="1.00">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="sweep.stop">Endwert</span>
+              <input type="number" id="sweepStop" min="0" max="36" step="0.01" value="12.00">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="sweep.step">Schrittweite</span>
+              <input type="number" id="sweepStep" min="0.01" max="36" step="0.01" value="1.00">
+            </label>
+            <label class="auto-field">
+              <span data-i18n="sweep.dwell">Haltezeit (s)</span>
+              <input type="number" id="sweepDwell" min="0.2" max="3600" step="0.1" value="1.0">
+            </label>
+          </div>
+          <label class="auto-checkbox">
+            <input type="checkbox" id="sweepAutoOff" checked>
+            <span data-i18n="sweep.auto_off">Ausgang nach Abschluss automatisch abschalten</span>
+          </label>
         </div>
-        <button id="btnExportCsv" class="btn btn-export" disabled>
-          <span data-i18n="scope.export_csv">📥 CSV Exportieren</span>
-        </button>
+        <div class="logger-bar">
+          <span id="sweepProgressText" class="log-info" data-i18n="sweep.idle">Bereit</span>
+          <button id="btnToggleSweep" class="btn btn-primary" type="button" data-i18n="sweep.start_btn">▶ Sweep starten</button>
+        </div>
+      </div>
+
+      <!-- TAB 3: Programmable List Sequencer -->
+      <div id="tabPaneSequencer" class="tab-pane automation-pane hidden">
+        <div class="seq-toolbar">
+          <label class="auto-field auto-field-inline">
+            <span data-i18n="seq.cycles">Zyklen (0 = ∞)</span>
+            <input type="number" id="seqCycles" min="0" max="999" step="1" value="1">
+          </label>
+          <label class="auto-checkbox">
+            <input type="checkbox" id="seqAutoOff" checked>
+            <span data-i18n="seq.auto_off">Ausgang am Ende aus</span>
+          </label>
+          <button id="btnAddSeqRow" class="btn btn-secondary btn-sm" type="button" data-i18n="seq.add_row">+ Schritt</button>
+        </div>
+        <div class="seq-table-wrap">
+          <table class="seq-table">
+            <thead>
+              <tr>
+                <th data-i18n="seq.col_step">Nr.</th>
+                <th data-i18n="seq.col_v">Spannung (V)</th>
+                <th data-i18n="seq.col_a">Strom (A)</th>
+                <th data-i18n="seq.col_dwell">Dauer (s)</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="seqTableBody"></tbody>
+          </table>
+        </div>
+        <div class="logger-bar">
+          <span id="seqProgressText" class="log-info" data-i18n="seq.idle">Bereit</span>
+          <button id="btnToggleSeq" class="btn btn-primary" type="button" data-i18n="seq.start_btn">▶ Sequenz starten</button>
+        </div>
       </div>
     </section>
   </main>
@@ -365,6 +465,17 @@
           </div>
         </div>
 
+        <div class="protection-field">
+          <div class="field-label-group">
+            <label for="sliderBuzzer" data-i18n="modal.buzzer_label">🔊 Buzzer / Tastenton (0xD7)</label>
+            <span class="field-hint" data-i18n="modal.buzzer_hint">Akustische Rückmeldung am Netzteil (0 = Aus, 1–6)</span>
+          </div>
+          <div class="field-input-group" style="gap: 10px;">
+            <input type="range" id="sliderBuzzer" min="0" max="6" step="1" value="1" style="width: 90px; accent-color: var(--color-cyan); cursor: pointer;">
+            <span id="dispBuzzerVal" class="unit" style="width: 34px; text-align: right;">1</span>
+          </div>
+        </div>
+
         <div id="protectionSaveFeedback" class="save-feedback hidden"></div>
       </div>
 
@@ -384,6 +495,7 @@
   <script src="../i18n/locales/en.js"></script>
   <script src="../i18n/locales/fr.js"></script>
   <script src="protocol.js"></script>
+  <script src="automation.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
