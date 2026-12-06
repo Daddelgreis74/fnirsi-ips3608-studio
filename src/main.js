@@ -34,8 +34,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1220,
     height: 800,
-    minWidth: 1000,
-    minHeight: 680,
+    minWidth: 480,
+    minHeight: 420,
     title: 'FNIRSI IPS3608 Studio',
     icon: path.join(__dirname, '../assets/icon.png'),
     backgroundColor: '#0a0e17',

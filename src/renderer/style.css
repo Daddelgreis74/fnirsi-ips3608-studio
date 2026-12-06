@@ -1619,3 +1619,67 @@ body {
   flex-shrink: 0;
   padding: 4px 7px;
 }
+
+/* Windows 11 Snap Layouts / half-screen & quarter-screen responsive layout */
+@media (max-width: 1120px) {
+  body {
+    overflow-y: auto;
+  }
+
+  .app-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 54px;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .studio-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    overflow-y: auto;
+    overflow-x: hidden;
+    align-content: start;
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .studio-grid > :nth-child(3) {
+    grid-column: 1 / -1;
+    min-height: 320px;
+  }
+
+  .panel {
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .meter-value {
+    font-size: clamp(1.4rem, 3.6vw, 2.3rem);
+  }
+
+  .canvas-container {
+    min-height: 240px;
+  }
+}
+
+@media (max-width: 720px) {
+  .studio-grid {
+    grid-template-columns: 1fr;
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .studio-grid > :nth-child(3) {
+    grid-column: auto;
+    min-height: 280px;
+  }
+
+  .canvas-container {
+    min-height: 210px;
+  }
+
+  .logger-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
