@@ -262,7 +262,15 @@ function renderSerialPortOptions() {
     seen.add(portName);
     const opt = document.createElement('option');
     opt.value = portName;
-    opt.textContent = entry.isFnirsi ? `${portName} (IPS3608)` : portName;
+    if (entry.isFnirsi) {
+      opt.textContent = `${portName} (IPS3608)`;
+    } else if (entry.isOpenDws) {
+      opt.textContent = `${portName} (DWS-200)`;
+    } else if (entry.is2c23t) {
+      opt.textContent = `${portName} (2C23T)`;
+    } else {
+      opt.textContent = portName;
+    }
     sel.appendChild(opt);
   }
 
@@ -283,7 +291,7 @@ function syncUsbLedFromState() {
   } else {
     const best = state.preferredComPort !== 'AUTO'
       ? state.pnpPorts.find(p => (p.comPort || p.port) === state.preferredComPort)
-      : (state.pnpPorts.find(p => p.isFnirsi) || state.pnpPorts.find(p => p.isKnownUsb || p.isUsb));
+      : (state.pnpPorts.find(p => p.isFnirsi) || state.pnpPorts.find(p => !p.isOpenDws && !p.is2c23t && (p.isKnownUsb || p.isUsb)));
     updateUsbLedUI('searching', best ? (best.comPort || best.port) : 'USB');
   }
 }
@@ -414,7 +422,8 @@ async function connectWebSerial(silent = false) {
   updateUsbLedUI('connecting', labelHint);
 
   try {
-    if (state.preferredComPort === 'AUTO' && typeof navigator.serial.getPorts === 'function') {
+    const hasForeignFnirsi = (state.pnpPorts || []).some(p => p.isOpenDws || p.is2c23t);
+    if (!hasForeignFnirsi && state.preferredComPort === 'AUTO' && typeof navigator.serial.getPorts === 'function') {
       const granted = await navigator.serial.getPorts();
       const sorted = [...granted].sort((a, b) => {
         const ai = (a.getInfo && a.getInfo().usbVendorId === 0x2e3c) ? 1 : 0;
@@ -477,7 +486,7 @@ async function autoScanAndConnect() {
 
   if (!ipsApi) return;
   try {
-    const fnirsiOrUsb = pnpPorts.find(p => p.isFnirsi) || pnpPorts.find(p => p.isKnownUsb || p.isUsb);
+    const fnirsiOrUsb = pnpPorts.find(p => p.isFnirsi) || pnpPorts.find(p => !p.isOpenDws && !p.is2c23t && (p.isKnownUsb || p.isUsb));
     if (fnirsiOrUsb) {
       await connectSerial(true, fnirsiOrUsb.comPort);
     } else {
@@ -522,7 +531,7 @@ async function connectSerial(silent = false, explicitPort = null) {
     let targetPort = targetPreferred;
     if (!targetPort) {
       const ports = state.pnpPorts.length > 0 ? state.pnpPorts : await scanSystemComPorts();
-      const best = ports.find(p => p.isFnirsi) || ports.find(p => p.isKnownUsb || p.isUsb) || ports[0];
+      const best = ports.find(p => p.isFnirsi) || ports.find(p => !p.isOpenDws && !p.is2c23t && (p.isKnownUsb || p.isUsb));
       targetPort = best ? best.comPort : null;
     }
 

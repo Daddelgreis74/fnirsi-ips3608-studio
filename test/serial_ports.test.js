@@ -4,6 +4,9 @@ const assert = require('node:assert/strict');
 const {
   FNIRSI_VID,
   KNOWN_USB_VIDS,
+  isOpenDwsSerial,
+  isOpenDwsFnirsi,
+  is2c23tFnirsi,
   isIps3608Fnirsi,
   parseServiceEnumInstances,
   sortComPorts,
@@ -112,6 +115,48 @@ describe('serial_ports registry parsing & prioritization', () => {
     assert.equal(pickTargetPort({ ports, preferredPort: 'COM10' }), 'COM10');
     assert.equal(pickTargetPort({ ports, preferredPort: 'COM99' }), null);
     assert.equal(pickTargetPort({ ports: [ports[0]], preferredPort: 'AUTO' }), null);
+  });
+
+  it('distinguishes IPS3608 from OpenDWS-200 (DWS200-P1 / OpenDWS-200) sharing VID_2E3C&PID_5740', () => {
+    const usbRaw = [
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5740\\DWS200-P1\\Device Parameters',
+      '    PortName    REG_SZ    COM4',
+      '',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5740\\OPENDWS-200\\Device Parameters',
+      '    PortName    REG_SZ    COM6',
+      '',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5740\\05D6110B5425\\Device Parameters',
+      '    PortName    REG_SZ    COM7',
+      '',
+      'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_2E3C&PID_5720&MI_01\\6&3471\\Device Parameters',
+      '    PortName    REG_SZ    COM8'
+    ].join('\r\n');
+
+    const usbMap = parseUsbPortMap(usbRaw);
+    const entries = buildPortEntries(['COM4', 'COM6', 'COM7', 'COM8'], usbMap);
+    const byPort = new Map(entries.map((e) => [e.comPort, e]));
+
+    assert.equal(isOpenDwsSerial('DWS200-P1'), true);
+    assert.equal(isOpenDwsSerial('OpenDWS-200'), true);
+    assert.equal(isOpenDwsSerial('05D6110B5425'), false);
+    assert.equal(isOpenDwsFnirsi('2e3c', '5740', 'DWS200-P1'), true);
+    assert.equal(is2c23tFnirsi('2e3c', '5720'), true);
+
+    assert.equal(byPort.get('COM4').isOpenDws, true);
+    assert.equal(byPort.get('COM4').isFnirsi, false);
+    assert.equal(byPort.get('COM6').isOpenDws, true);
+    assert.equal(byPort.get('COM6').isFnirsi, false);
+    assert.equal(byPort.get('COM7').isFnirsi, true);
+    assert.equal(byPort.get('COM7').isOpenDws, false);
+    assert.equal(byPort.get('COM8').is2c23t, true);
+    assert.equal(byPort.get('COM8').isFnirsi, false);
+
+    // Even though DWS-200 is on lower COM4, AUTO must pick COM7 (IPS3608)
+    assert.equal(pickTargetPort({ ports: entries, preferredPort: 'AUTO' }), 'COM7');
+
+    // If only DWS-200 + 2C23T are present, AUTO must NOT grab either
+    const onlyForeign = entries.filter((e) => e.comPort !== 'COM7');
+    assert.equal(pickTargetPort({ ports: onlyForeign, preferredPort: 'AUTO' }), null);
   });
 });
 

@@ -6,8 +6,28 @@ const FNIRSI_2C23T_PID = '5720';
 const KNOWN_USB_VIDS = new Set(['2e3c', '1a86', '10c4', '0403', '0483', '067b']);
 const USB_SERIAL_SERVICES = ['usbser', 'CH341SER_A64', 'CH341SER', 'silabser', 'FTSER2K', 'Ser2pl'];
 
-function isIps3608Fnirsi(vid, pid) {
-  return String(vid || '').toLowerCase() === FNIRSI_VID && String(pid || '').toLowerCase() !== FNIRSI_2C23T_PID;
+function isOpenDwsSerial(serialOrInstance) {
+  return /OPENDWS|DWS200/i.test(String(serialOrInstance || ''));
+}
+
+function is2c23tFnirsi(vid, pid) {
+  return String(vid || '').toLowerCase() === FNIRSI_VID && String(pid || '').toLowerCase() === FNIRSI_2C23T_PID;
+}
+
+function isOpenDwsFnirsi(vid, pid, serialOrInstance = '') {
+  return (
+    String(vid || '').toLowerCase() === FNIRSI_VID &&
+    String(pid || '').toLowerCase() !== FNIRSI_2C23T_PID &&
+    isOpenDwsSerial(serialOrInstance)
+  );
+}
+
+function isIps3608Fnirsi(vid, pid, serialOrInstance = '') {
+  return (
+    String(vid || '').toLowerCase() === FNIRSI_VID &&
+    String(pid || '').toLowerCase() !== FNIRSI_2C23T_PID &&
+    !isOpenDwsSerial(serialOrInstance)
+  );
 }
 
 function parseServiceEnumInstances(stdout) {
@@ -29,6 +49,10 @@ function parseComNumber(comPort) {
 function comparePorts(a, b) {
   const fnirsiDiff = (b.isFnirsi ? 1 : 0) - (a.isFnirsi ? 1 : 0);
   if (fnirsiDiff !== 0) return fnirsiDiff;
+
+  const aForeign = (a.isOpenDws || a.is2c23t) ? 1 : 0;
+  const bForeign = (b.isOpenDws || b.is2c23t) ? 1 : 0;
+  if (aForeign !== bForeign) return aForeign - bForeign;
 
   const knownDiff = (b.isKnownUsb ? 1 : 0) - (a.isKnownUsb ? 1 : 0);
   if (knownDiff !== 0) return knownDiff;
@@ -69,6 +93,7 @@ function parseUsbPortMap(stdout) {
   const map = new Map();
   let currentVid = null;
   let currentPid = null;
+  let currentInstance = '';
 
   for (const rawLine of String(stdout || '').split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -79,6 +104,7 @@ function parseUsbPortMap(stdout) {
       const pidMatch = line.match(/PID_([0-9A-F]{4})/i);
       currentVid = vidMatch ? vidMatch[1].toLowerCase() : null;
       currentPid = pidMatch ? pidMatch[1].toLowerCase() : null;
+      currentInstance = line;
       continue;
     }
 
@@ -89,8 +115,11 @@ function parseUsbPortMap(stdout) {
         comPort,
         vid: currentVid,
         pid: currentPid,
+        instanceId: currentInstance,
         isUsb: true,
-        isFnirsi: isIps3608Fnirsi(currentVid, currentPid),
+        isFnirsi: isIps3608Fnirsi(currentVid, currentPid, currentInstance),
+        isOpenDws: isOpenDwsFnirsi(currentVid, currentPid, currentInstance),
+        is2c23t: is2c23tFnirsi(currentVid, currentPid),
         isKnownUsb: KNOWN_USB_VIDS.has(currentVid)
       };
       const prev = map.get(comPort);
@@ -109,17 +138,30 @@ function buildPortEntries(activePorts, usbMap) {
     const meta = usbMap && usbMap.get(comPort);
     const vid = meta ? meta.vid : null;
     const pid = meta ? meta.pid : null;
-    const isFnirsi = isIps3608Fnirsi(vid, pid);
+    const instanceId = meta ? (meta.instanceId || '') : '';
+    const isFnirsi = isIps3608Fnirsi(vid, pid, instanceId);
+    const isOpenDws = isOpenDwsFnirsi(vid, pid, instanceId);
+    const is2c23t = is2c23tFnirsi(vid, pid);
     const isKnownUsb = vid ? KNOWN_USB_VIDS.has(vid) : false;
     const isUsb = meta ? Boolean(meta.isUsb) : false;
+    const name = isFnirsi
+      ? 'FNIRSI IPS3608'
+      : isOpenDws
+        ? 'OpenDWS-200'
+        : is2c23t
+          ? 'FNIRSI 2C23T'
+          : (isUsb ? `USB Serial (${vid || 'USB'})` : comPort);
     entries.push({
       comPort,
       port: comPort,
-      name: isFnirsi ? 'FNIRSI IPS3608' : (isUsb ? `USB Serial (${vid || 'USB'})` : comPort),
+      name,
       vid,
       pid,
+      instanceId,
       isUsb,
       isFnirsi,
+      isOpenDws,
+      is2c23t,
       isKnownUsb
     });
   }
@@ -139,7 +181,9 @@ function pickTargetPort({ ports = [], activePorts = null, preferredPort = 'AUTO'
 
   if (Array.isArray(ports) && ports.length > 0) {
     const sorted = [...ports].sort(comparePorts);
-    const best = sorted.find((p) => p.isFnirsi) || sorted.find((p) => p.isKnownUsb || p.isUsb);
+    const best =
+      sorted.find((p) => p.isFnirsi) ||
+      sorted.find((p) => !p.isOpenDws && !p.is2c23t && (p.isKnownUsb || p.isUsb));
     return best ? best.comPort : null;
   }
 
@@ -201,8 +245,11 @@ async function listUsbPortMetaFromRegistry() {
       comPort,
       vid,
       pid,
+      instanceId: inst,
       isUsb,
-      isFnirsi: isIps3608Fnirsi(vid, pid),
+      isFnirsi: isIps3608Fnirsi(vid, pid, inst),
+      isOpenDws: isOpenDwsFnirsi(vid, pid, inst),
+      is2c23t: is2c23tFnirsi(vid, pid),
       isKnownUsb: vid ? KNOWN_USB_VIDS.has(vid) : false
     };
     const prev = map.get(comPort);
@@ -263,8 +310,11 @@ function listPortsViaPowerShell(timeout = 10000) {
               name: name.replace(/\s*\(COM\d+\)/i, '').trim(),
               vid,
               pid,
+              instanceId: devId,
               isUsb,
-              isFnirsi: isIps3608Fnirsi(vid, pid),
+              isFnirsi: isIps3608Fnirsi(vid, pid, devId),
+              isOpenDws: isOpenDwsFnirsi(vid, pid, devId),
+              is2c23t: is2c23tFnirsi(vid, pid),
               isKnownUsb: vid ? KNOWN_USB_VIDS.has(vid) : false
             });
           }
@@ -338,6 +388,9 @@ module.exports = {
   FNIRSI_VID,
   FNIRSI_2C23T_PID,
   KNOWN_USB_VIDS,
+  isOpenDwsSerial,
+  isOpenDwsFnirsi,
+  is2c23tFnirsi,
   isIps3608Fnirsi,
   parseServiceEnumInstances,
   comparePorts,
@@ -347,6 +400,7 @@ module.exports = {
   parseUsbPortMap,
   buildPortEntries,
   pickTargetPort,
+  listUsbPortMetaFromRegistry,
   listAllAvailablePorts,
   detectTargetPort
 };

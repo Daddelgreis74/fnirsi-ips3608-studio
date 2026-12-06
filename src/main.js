@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, session } = require('electron');
 const path = require('path');
 const SerialManager = require('./serial_manager');
+const serialPorts = require('./serial_ports');
 const updater = require('./updater');
 const pkg = require('../package.json');
 
@@ -21,9 +22,26 @@ function parseUsbId(raw) {
   return Number.isFinite(dec) ? dec : hex;
 }
 
-function scoreSerialPort(port) {
+function extractComName(port) {
+  const raw = String((port && (port.portName || port.displayName || port.portId)) || '');
+  const m = /\b(COM\d+)\b/i.exec(raw);
+  return m ? m[1].toUpperCase() : '';
+}
+
+function scoreSerialPort(port, usbMetaMap = null) {
   const vid = parseUsbId(port && port.vendorId);
   const pid = parseUsbId(port && port.productId);
+  const comName = extractComName(port);
+  const regMeta = usbMetaMap && comName ? usbMetaMap.get(comName) : null;
+
+  if (regMeta) {
+    if (regMeta.isOpenDws || regMeta.is2c23t) return -2;
+    if (regMeta.isFnirsi) return 4;
+  }
+
+  const serialHint = `${(port && port.serialNumber) || ''} ${(port && port.displayName) || ''} ${(port && port.deviceInstanceId) || ''}`;
+  if (vid === 0x2e3c && pid === 0x5720) return -2;
+  if (vid === 0x2e3c && serialPorts.isOpenDwsSerial(serialHint)) return -2;
   if (vid === 0x2e3c && (!Number.isFinite(pid) || pid === 0x5740)) return 3;
   if (vid === 0x2e3c) return 2;
   if (KNOWN_WEB_SERIAL_VIDS.has(vid)) return 1;
@@ -146,7 +164,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'serial');
   session.defaultSession.setDevicePermissionHandler((details) => details.deviceType === 'serial');
 
-  session.defaultSession.on('select-serial-port', (event, portList, _webContents, callback) => {
+  session.defaultSession.on('select-serial-port', async (event, portList, _webContents, callback) => {
     event.preventDefault();
     const list = [...(portList || [])];
     const preferred = serialManager.getPreferredPort();
@@ -158,12 +176,18 @@ app.whenReady().then(() => {
       callback(match ? String(match.portId) : '');
       return;
     }
-    const sorted = list.sort((a, b) => scoreSerialPort(b) - scoreSerialPort(a));
+    let usbMetaMap = null;
+    try {
+      usbMetaMap = await serialPorts.listUsbPortMetaFromRegistry();
+    } catch (_err) {
+      usbMetaMap = null;
+    }
+    const sorted = list.sort((a, b) => scoreSerialPort(b, usbMetaMap) - scoreSerialPort(a, usbMetaMap));
     if (!autoSelectSerial && sorted.length === 0) {
       callback('');
       return;
     }
-    const best = sorted.find((p) => scoreSerialPort(p) > 0) || sorted[0];
+    const best = sorted.find((p) => scoreSerialPort(p, usbMetaMap) > 0);
     callback(best ? String(best.portId) : '');
   });
 
