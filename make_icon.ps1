@@ -1,6 +1,6 @@
 Add-Type -AssemblyName System.Drawing
 
-$repo = "C:\Users\dadde\Documents\GitHub\fnirsi-ips3608-studio"
+$repo = $PSScriptRoot
 $pngPath = "$repo\assets\icon.png"
 $icoPath = "$repo\build\icon.ico"
 $assetsIcoPath = "$repo\assets\icon.ico"

@@ -223,7 +223,7 @@ console.log('Running FNIRSI IPS3608 Protocol Tests...');
   assert.strictEqual(updater.compareSemver('v1.6.0', '1.5.1'), 1);
   assert.strictEqual(updater.compareSemver('1.5.1', '1.5.1'), 0);
   assert.strictEqual(
-    updater.isAllowedDownloadUrl('https://github.com/Daddelgreis74/fnirsi-ips3608-studio/releases/download/v1.5.1/app.exe'),
+    updater.isAllowedDownloadUrl('https://github.com/Daddelgreis74/OpenIPS3608-Studio/releases/download/v1.9.6/app.exe'),
     true
   );
   assert.strictEqual(

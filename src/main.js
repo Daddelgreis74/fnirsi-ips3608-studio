@@ -54,7 +54,7 @@ function createWindow() {
     height: 800,
     minWidth: 480,
     minHeight: 420,
-    title: 'FNIRSI IPS3608 Studio',
+    title: 'OpenIPS3608 Studio',
     icon: path.join(__dirname, '../assets/icon.png'),
     backgroundColor: '#0a0e17',
     webPreferences: {

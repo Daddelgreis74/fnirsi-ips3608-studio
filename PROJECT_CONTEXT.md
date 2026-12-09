@@ -1,4 +1,4 @@
-# FNIRSI IPS3608 Studio - Projekt-Kontext & Status
+# OpenIPS3608 Studio - Projekt-Kontext & Status
 
 ## Übersicht
 Dieses Projekt ist die eigenständige Windows Desktop Suite & Kontrollsoftware für das **FNIRSI IPS3608** (programmierbares Labornetzteil: 0–36V / 0–8.2A).
@@ -6,9 +6,9 @@ Dieses Projekt ist die eigenständige Windows Desktop Suite & Kontrollsoftware f
 ---
 
 ## 1. Projekt-Details
-- **Pfad:** `c:\Users\dadde\Documents\GitHub\FNIRSI-IPS3608\Software-Studio` (bzw. `c:\Users\dadde\Documents\GitHub\fnirsi-ips3608-studio`)
-- **Aktuelle Version:** **v1.1.0**
-- **Technologie:** Electron v30, Node.js, SerialPort, HTML5 Canvas
+- **Repository:** `https://github.com/Daddelgreis74/OpenIPS3608-Studio` (lokal: `c:\Users\dadde\Documents\GitHub\fnirsi-ips3608-studio`)
+- **Aktuelle Version:** **v1.9.6**
+- **Technologie:** Electron v45, Node.js, SerialPort, HTML5 Canvas
 - **Entwicklungs-Befehle:**
   - `npm start` - Startet die App im Entwicklungsmodus
   - `npm run dist` - Erzeugt Installer (`.exe`) und portable Version in `dist/`

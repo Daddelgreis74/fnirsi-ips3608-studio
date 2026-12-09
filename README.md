@@ -1,6 +1,6 @@
-# Open IPS3608 Studio ⚡
+# OpenIPS3608 Studio ⚡
 
-[![Build & Release](https://github.com/Daddelgreis74/OpenIPS3608-studio/actions/workflows/build-and-release.yml/badge.svg)](https://github.com/Daddelgreis74/OpenIPS3608-studio/actions/workflows/build-and-release.yml)
+[![Build & Release](https://github.com/Daddelgreis74/OpenIPS3608-Studio/actions/workflows/build-and-release.yml/badge.svg)](https://github.com/Daddelgreis74/OpenIPS3608-Studio/actions/workflows/build-and-release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-brightgreen.svg)]()
 [![Electron: v45](https://img.shields.io/badge/Electron-v45-cyan.svg)](https://www.electronjs.org/)
@@ -27,13 +27,13 @@ Designed as a modern, rock-solid alternative to the buggy and crash-prone offici
 
 ## 📦 Download & Installation
 
-Download the latest version directly from the [GitHub Releases](https://github.com/Daddelgreis74/fnirsi-ips3608-studio/releases):
+Download the latest version directly from the [GitHub Releases](https://github.com/Daddelgreis74/OpenIPS3608-Studio/releases):
 
 1. **Setup Installer:**  
-   `FNIRSI.IPS3608.Studio.Setup.<version>.exe`  
+   `OpenIPS3608.Studio.Setup.<version>.exe`  
    - Installs to Windows, creates Start Menu shortcuts and a high-resolution Desktop Icon, and includes an uninstaller.
 2. **Portable Version:**  
-   `FNIRSI-IPS3608-Studio-Portable-<version>.exe`  
+   `OpenIPS3608-Studio-Portable-<version>.exe`  
    - Single standalone `.exe` that runs immediately without installation (ideal for USB sticks).
 
 ---
@@ -42,8 +42,8 @@ Download the latest version directly from the [GitHub Releases](https://github.c
 
 ```bash
 # Clone the repository
-git clone https://github.com/Daddelgreis74/fnirsi-ips3608-studio.git
-cd fnirsi-ips3608-studio
+git clone https://github.com/Daddelgreis74/OpenIPS3608-Studio.git
+cd OpenIPS3608-Studio
 
 # Install dependencies
 npm install

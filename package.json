@@ -1,7 +1,7 @@
 {
-  "name": "fnirsi-ips3608-studio",
-  "productName": "FNIRSI IPS3608 Studio",
-  "version": "1.9.5",
+  "name": "openips3608-studio",
+  "productName": "OpenIPS3608 Studio",
+  "version": "1.9.6",
   "description": "Professional Windows Desktop Studio & Control Suite for the FNIRSI IPS3608 Programmable DC Power Supply",
   "main": "src/main.js",
   "author": "Daddelgreis74",
@@ -14,8 +14,8 @@
     "dist:nsis": "electron-builder --win nsis"
   },
   "build": {
-    "appId": "com.daddelgreis74.ips3608studio",
-    "productName": "FNIRSI IPS3608 Studio",
+    "appId": "com.daddelgreis74.openips3608studio",
+    "productName": "OpenIPS3608 Studio",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -47,11 +47,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "FNIRSI IPS3608 Studio",
-      "uninstallDisplayName": "FNIRSI IPS3608 Studio"
+      "shortcutName": "OpenIPS3608 Studio",
+      "uninstallDisplayName": "OpenIPS3608 Studio"
     },
     "portable": {
-      "artifactName": "FNIRSI-IPS3608-Studio-Portable-${version}.exe"
+      "artifactName": "OpenIPS3608-Studio-Portable-${version}.exe"
     }
   },
   "devDependencies": {

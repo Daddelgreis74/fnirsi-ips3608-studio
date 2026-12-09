@@ -4,7 +4,7 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 
-const GITHUB_API_URL = 'https://api.github.com/repos/Daddelgreis74/fnirsi-ips3608-studio/releases/latest';
+const GITHUB_API_URL = 'https://api.github.com/repos/Daddelgreis74/OpenIPS3608-Studio/releases/latest';
 const MAX_REDIRECTS = 5;
 
 function isAllowedDownloadUrl(rawUrl) {
@@ -57,7 +57,7 @@ function fetchJson(url, redirects = 0) {
       url,
       {
         headers: {
-          'User-Agent': 'fnirsi-ips3608-studio-updater',
+          'User-Agent': 'openips3608-studio-updater',
           Accept: 'application/vnd.github+json'
         },
         timeout: 10000
@@ -101,7 +101,7 @@ function downloadFile(url, destPath, onProgress, redirects = 0) {
     const req = https.get(
       url,
       {
-        headers: { 'User-Agent': 'fnirsi-ips3608-studio-updater' },
+        headers: { 'User-Agent': 'openips3608-studio-updater' },
         timeout: 30000
       },
       (res) => {
